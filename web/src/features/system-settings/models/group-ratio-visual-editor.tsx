@@ -97,6 +97,7 @@ type GroupRatioVisualEditorProps = {
   defaultUseAutoGroupField: ReactNode
   groupModelRatioEditor?: ReactNode
   groupRatio: string
+  groupCacheTokenFactor: string
   topupGroupRatio: string
   userUsableGroups: string
   groupGroupRatio: string
@@ -273,6 +274,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
   defaultUseAutoGroupField,
   groupModelRatioEditor,
   groupRatio,
+  groupCacheTokenFactor,
   topupGroupRatio,
   userUsableGroups,
   groupGroupRatio,
@@ -287,10 +289,12 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
 
   const registry = useMemo<RegistryEntry[]>(() => {
     const ratioMap = parseRatioMap(groupRatio)
+    const cacheTokenFactorMap = parseRatioMap(groupCacheTokenFactor)
     const usableMap = parseUsableMap(userUsableGroups)
     const topupMap = parseRatioMap(topupGroupRatio)
     const names = new Set([
       ...Object.keys(ratioMap),
+      ...Object.keys(cacheTokenFactorMap),
       ...Object.keys(usableMap),
       ...Object.keys(topupMap),
     ])
@@ -298,7 +302,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
       name,
       ratio: normalizeRatio(ratioMap[name]),
     }))
-  }, [groupRatio, userUsableGroups, topupGroupRatio])
+  }, [groupRatio, groupCacheTokenFactor, userUsableGroups, topupGroupRatio])
 
   const registryNames = useMemo(
     () => registry.map((entry) => entry.name),
@@ -374,6 +378,11 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
           topupGroupRatio={topupGroupRatio}
           onChange={onChange}
           onShowDetail={setDetailGroup}
+        />
+        <GroupCacheTokenFactorCard
+          registry={registry}
+          value={groupCacheTokenFactor}
+          onChange={(value) => onChange('GroupCacheTokenFactor', value)}
         />
         {groupModelRatioEditor}
       </TabsContent>
@@ -464,6 +473,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
           if (!open) setDetailGroup(null)
         }}
         registry={registry}
+        groupCacheTokenFactor={groupCacheTokenFactor}
         topupGroupRatio={topupGroupRatio}
         userUsableGroups={userUsableGroups}
         groupGroupRatio={groupGroupRatio}
@@ -629,7 +639,7 @@ function GroupPricingTable({
             )}
           </InputGroup>
           <StaticDataTable
-            tableClassName='min-w-[760px]'
+            tableClassName='min-w-[900px]'
             tableProps={{ 'aria-label': t('Pricing groups') }}
             data={visibleRows}
             getRowKey={(row) => row._id}
@@ -780,6 +790,144 @@ function GroupPricingTable({
             </p>
           )}
         </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+type GroupCacheTokenFactorRow = {
+  name: string
+  factor: string
+}
+
+function buildGroupCacheTokenFactorRows(
+  registry: RegistryEntry[],
+  value: string
+): GroupCacheTokenFactorRow[] {
+  const factors = parseRatioMap(value)
+  return registry.map(({ name }) => ({
+    name,
+    factor: Object.hasOwn(factors, name) ? String(factors[name]) : '',
+  }))
+}
+
+function serializeGroupCacheTokenFactorRows(
+  rows: GroupCacheTokenFactorRow[]
+): string {
+  const factors: Record<string, number> = {}
+  for (const row of rows) {
+    const factor = row.factor.trim()
+    if (factor === '' || !Number.isFinite(Number(factor))) continue
+    factors[row.name] = Number(factor)
+  }
+  return JSON.stringify(factors, null, 2)
+}
+
+function GroupCacheTokenFactorCard(props: {
+  registry: RegistryEntry[]
+  value: string
+  onChange: (value: string) => void
+}) {
+  const { t } = useTranslation()
+  const [rows, setRows] = useState<GroupCacheTokenFactorRow[]>(() =>
+    buildGroupCacheTokenFactorRows(props.registry, props.value)
+  )
+
+  useEffect(() => {
+    const source = parseRatioMap(props.value)
+    setRows((current) => {
+      const currentSerialized = parseRatioMap(
+        serializeGroupCacheTokenFactorRows(current)
+      )
+      const sameNames =
+        current.length === props.registry.length &&
+        current.every((row, index) => row.name === props.registry[index]?.name)
+      if (
+        sameNames &&
+        JSON.stringify(currentSerialized) === JSON.stringify(source)
+      ) {
+        return current
+      }
+      return buildGroupCacheTokenFactorRows(props.registry, props.value)
+    })
+  }, [props.registry, props.value])
+
+  const updateFactor = (name: string, factor: string) => {
+    const nextRows = rows.map((row) =>
+      row.name === name ? { ...row, factor } : row
+    )
+    setRows(nextRows)
+    props.onChange(serializeGroupCacheTokenFactorRows(nextRows))
+  }
+
+  return (
+    <Card className={sectionCardClassName}>
+      <CardHeader className={sectionHeaderClassName}>
+        <CardTitle>{t('Cache billing adjustment')}</CardTitle>
+        <CardDescription>
+          {t(
+            'Scale cache-read tokens from 0 to 1 for billing, logs, and returned usage. A channel custom value overrides its group. Cache writes stay unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.'
+          )}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {rows.length === 0 ? (
+          <EmptyState
+            className='min-h-32'
+            title={t('No pricing groups configured')}
+            description={t(
+              'Add a pricing group before setting its cache factor.'
+            )}
+          />
+        ) : (
+          <StaticDataTable
+            tableClassName='min-w-[560px]'
+            tableProps={{ 'aria-label': t('Cache billing adjustment') }}
+            data={rows}
+            getRowKey={(row) => row.name}
+            columns={[
+              {
+                id: 'group',
+                header: t('Group name'),
+                className: 'min-w-48',
+                cell: (row) => <span className='font-medium'>{row.name}</span>,
+              },
+              {
+                id: 'factor',
+                header: t('Cache token factor'),
+                className: 'w-48',
+                cell: (row) => (
+                  <Input
+                    type='number'
+                    min={0}
+                    max={1}
+                    step={0.0001}
+                    value={row.factor}
+                    placeholder='1'
+                    aria-label={t('Cache token factor for {{group}}', {
+                      group: row.name,
+                    })}
+                    onChange={(event) =>
+                      updateFactor(row.name, event.target.value)
+                    }
+                  />
+                ),
+              },
+              {
+                id: 'source',
+                header: t('Behavior'),
+                className: 'min-w-56',
+                cell: (row) => (
+                  <span className='text-muted-foreground text-sm'>
+                    {row.factor === ''
+                      ? t('Default: keep 100% of cache-read tokens')
+                      : t('Custom group factor')}
+                  </span>
+                ),
+              },
+            ]}
+          />
+        )}
       </CardContent>
     </Card>
   )
@@ -1261,6 +1409,7 @@ type GroupDetailSheetProps = {
   groupName: string | null
   onOpenChange: (open: boolean) => void
   registry: RegistryEntry[]
+  groupCacheTokenFactor: string
   topupGroupRatio: string
   userUsableGroups: string
   groupGroupRatio: string
@@ -1295,6 +1444,7 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
     if (!name) return null
 
     const entry = props.registry.find((item) => item.name === name)
+    const cacheTokenFactorMap = parseRatioMap(props.groupCacheTokenFactor)
     const topupMap = parseRatioMap(props.topupGroupRatio)
     const usableMap = parseUsableMap(props.userUsableGroups)
     const overrideMap = parseNestedRatioMap(props.groupGroupRatio)
@@ -1335,6 +1485,9 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
 
     return {
       ratio: entry?.ratio,
+      cacheTokenFactor: Object.hasOwn(cacheTokenFactorMap, name)
+        ? String(cacheTokenFactorMap[name])
+        : null,
       topupRatio: Object.hasOwn(topupMap, name) ? String(topupMap[name]) : null,
       selectable: Object.hasOwn(usableMap, name),
       description: String(usableMap[name] ?? ''),
@@ -1346,6 +1499,7 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
   }, [
     name,
     props.registry,
+    props.groupCacheTokenFactor,
     props.topupGroupRatio,
     props.userUsableGroups,
     props.groupGroupRatio,
@@ -1382,6 +1536,14 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
                   <dt className='text-muted-foreground'>{t('Top-up ratio')}</dt>
                   <dd className='font-medium'>
                     {detail.topupRatio ?? t('Not set')}
+                  </dd>
+                </div>
+                <div className='flex justify-between'>
+                  <dt className='text-muted-foreground'>
+                    {t('Cache token factor')}
+                  </dt>
+                  <dd className='font-medium'>
+                    {detail.cacheTokenFactor ?? t('1 (default)')}
                   </dd>
                 </div>
                 <div className='flex justify-between'>

@@ -473,7 +473,8 @@ func GeminiChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.R
 
 	switch info.RelayFormat {
 	case types.RelayFormatOpenAI:
-		responseBody, err = common.Marshal(fullTextResponse)
+		clientResponse := service.AdjustCacheTokensForClientResponse(info, fullTextResponse)
+		responseBody, err = common.Marshal(clientResponse)
 		if err != nil {
 			return nil, types.NewError(err, types.ErrorCodeBadResponseBody)
 		}
@@ -488,12 +489,31 @@ func GeminiChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.R
 		}
 		responseBody = claudeRespStr
 	case types.RelayFormatGemini:
-		break
+		responseBody, err = adjustGeminiResponseDataForClient(info, &geminiResponse, responseBody)
+		if err != nil {
+			return nil, types.NewError(err, types.ErrorCodeBadResponseBody)
+		}
 	}
 
 	service.IOCopyBytesGracefully(c, resp, responseBody)
 
 	return &usage, nil
+}
+
+func adjustGeminiResponseDataForClient(info *relaycommon.RelayInfo, response *dto.GeminiChatResponse, data []byte) ([]byte, error) {
+	if response == nil {
+		return data, nil
+	}
+	metadata := response.GetUsageMetadata()
+	adjustedMetadata, changed := service.AdjustCacheTokensForGeminiClient(info, metadata)
+	if !changed {
+		return data, nil
+	}
+	usageJSON, err := common.Marshal(adjustedMetadata)
+	if err != nil {
+		return nil, err
+	}
+	return ojson.SetRawBytes(data, "usageMetadata", usageJSON)
 }
 
 func GeminiEmbeddingHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {

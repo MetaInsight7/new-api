@@ -8641,6 +8641,25 @@
     "{{block}} blocking · {{observe}} observe": "{{block}} блокируют · {{observe}} наблюдают",
     "{{count}} bans": "Блокировок: {{count}}",
     "{{count}} blocked": "Заблокировано: {{count}}",
-    "{{count}} matches": "Совпадений: {{count}}"
+    "{{count}} matches": "Совпадений: {{count}}",
+    "Cache token billing factors": "Коэффициенты тарификации токенов кэша",
+    "JSON map of billing group → cache-read token factor from 0 to 1. A channel custom value overrides this group value; omitted groups use 1. Billing, logs, and returned usage stay aligned while cache writes remain unchanged.": "JSON-объект, сопоставляющий группе тарификации коэффициент токенов чтения кэша от 0 до 1. Значение канала переопределяет значение группы; для пропущенных групп используется 1. Тарификация, журналы и возвращаемый usage согласованы, а запись в кэш не изменяется.",
+    "Cache billing adjustment": "Корректировка тарификации кэша",
+    "Scale cache-read tokens from 0 to 1 for billing, logs, and returned usage. A channel custom value overrides its group. Cache writes stay unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "Применяет коэффициент от 0 до 1 к токенам чтения кэша в тарификации, журналах и возвращаемом usage. Значение канала переопределяет группу. Запись в кэш не меняется; в usage Anthropic уменьшенная часть учитывается как обычный ввод.",
+    "No pricing groups configured": "Группы тарификации не настроены",
+    "Add a pricing group before setting its cache factor.": "Добавьте группу тарификации перед настройкой коэффициента кэша.",
+    "Cache token factor": "Коэффициент токенов кэша",
+    "Cache token factor for {{group}}": "Коэффициент токенов кэша для {{group}}",
+    "Behavior": "Поведение",
+    "Default: keep 100% of cache-read tokens": "По умолчанию: учитывать 100% токенов чтения кэша",
+    "Custom group factor": "Пользовательский коэффициент группы",
+    "1 (default)": "1 (по умолчанию)",
+    "Adjustment source": "Источник корректировки",
+    "Inherit billing group": "Наследовать группу тарификации",
+    "Custom channel factor": "Пользовательский коэффициент канала",
+    "A custom channel factor overrides the selected billing group, including an explicit value of 1.": "Пользовательский коэффициент канала переопределяет выбранную группу тарификации, включая явное значение 1.",
+    "Scales cache-read tokens for billing, logs, and returned usage. Cache writes are unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "Корректирует токены чтения кэша в тарификации, журналах и возвращаемом usage. Запись в кэш не меняется; в usage Anthropic уменьшенная часть учитывается как обычный ввод.",
+    "Cache token factor must be between 0 and 1": "Коэффициент токенов кэша должен быть от 0 до 1",
+    "Cache token factor is required in custom mode": "В пользовательском режиме требуется коэффициент токенов кэша"
   }
 }

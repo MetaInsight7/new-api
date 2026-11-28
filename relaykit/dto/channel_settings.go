@@ -3,6 +3,7 @@ package dto
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
 	"slices"
 	"strings"
@@ -42,7 +43,8 @@ type ChannelSettings struct {
 	TLSInsecureSkipVerify bool `json:"tls_insecure_skip_verify,omitempty"`
 	// RequestPlugins lists the request plugin instances the channel binds,
 	// by instance id, in run order.
-	RequestPlugins []string `json:"request_plugins,omitempty"`
+	RequestPlugins   []string `json:"request_plugins,omitempty"`
+	CacheTokenFactor *float64 `json:"cache_token_factor,omitempty"`
 }
 
 const (
@@ -124,6 +126,24 @@ func (s *ChannelSettings) ValidateHTTPTransport() error {
 	}
 	if protocol == HTTPProtocolHTTP1 && s.HTTP2ConnectionShards > 1 {
 		return fmt.Errorf("http2_connection_shards must be 1 when http_protocol is http1")
+	}
+	return nil
+}
+
+func (s ChannelSettings) EffectiveCacheTokenFactor() float64 {
+	if s.CacheTokenFactor == nil {
+		return 1
+	}
+	return *s.CacheTokenFactor
+}
+
+func (s ChannelSettings) ValidateCacheTokenFactor() error {
+	if s.CacheTokenFactor == nil {
+		return nil
+	}
+	factor := *s.CacheTokenFactor
+	if math.IsNaN(factor) || math.IsInf(factor, 0) || factor < 0 || factor > 1 {
+		return fmt.Errorf("cache_token_factor must be between 0 and 1")
 	}
 	return nil
 }

@@ -47,12 +47,21 @@ func OaiResponsesHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 	info.ObserveResponseModel(responsesResponse.Model)
 	responseBody = rewriteSGLangResponsesCreatedAt(info, responseBody, "created_at", responsesResponse.CreatedAt)
 
-	// 写入新的 response body
-	service.IOCopyBytesGracefully(c, resp, responseBody)
-
 	// compute usage
 	usage := &dto.Usage{}
 	service.ApplyResponsesUsage(usage, responsesResponse.Usage)
+	if adjustedUsage, changed := service.AdjustCacheTokensForOpenAIClient(info, responsesResponse.Usage); changed {
+		usageJSON, marshalErr := common.Marshal(adjustedUsage)
+		if marshalErr != nil {
+			return nil, types.NewOpenAIError(marshalErr, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
+		}
+		responseBody, err = ojson.SetRawBytes(responseBody, "usage", usageJSON)
+		if err != nil {
+			return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
+		}
+	}
+
+	service.IOCopyBytesGracefully(c, resp, responseBody)
 	// Count actual tool invocations from Output (not tool declarations).
 	for _, output := range responsesResponse.Output {
 		switch output.Type {
@@ -151,14 +160,24 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 			)
 			logCodexResponsesTerminalFailure(c, streamResponse.Type, streamResponse.Response)
 			if responseWritten {
-				if err := helper.ResponseChunkData(c, streamResponse, sanitizeCodexTerminalEvent(data, streamResponse.Type)); err != nil {
+				clientData, adjustErr := adjustResponsesStreamDataForClient(info, streamResponse, sanitizeCodexTerminalEvent(data, streamResponse.Type))
+				if adjustErr != nil {
+					sr.Stop(adjustErr)
+					return
+				}
+				if err := helper.ResponseChunkData(c, streamResponse, clientData); err != nil {
 					logger.LogError(c, common.LogText("failed to send Codex terminal Responses event: %s", err.Error()))
 				}
 			}
 			sr.Done()
 			return
 		}
-		if err := helper.ResponseChunkData(c, streamResponse, data); err != nil {
+		clientData, adjustErr := adjustResponsesStreamDataForClient(info, streamResponse, data)
+		if adjustErr != nil {
+			sr.Stop(adjustErr)
+			return
+		}
+		if err := helper.ResponseChunkData(c, streamResponse, clientData); err != nil {
 			sr.Stop(err)
 			return
 		}
@@ -191,6 +210,25 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 		return usage, terminalErr
 	}
 	return usage, nil
+}
+
+func adjustResponsesStreamDataForClient(info *relaycommon.RelayInfo, response dto.ResponsesStreamResponse, data string) (string, error) {
+	if response.Response == nil || response.Response.Usage == nil {
+		return data, nil
+	}
+	adjustedUsage, changed := service.AdjustCacheTokensForOpenAIClient(info, response.Response.Usage)
+	if !changed {
+		return data, nil
+	}
+	usageJSON, err := common.Marshal(adjustedUsage)
+	if err != nil {
+		return "", err
+	}
+	adjustedData, err := ojson.SetRawBytes(common.StringToByteSlice(data), "response.usage", usageJSON)
+	if err != nil {
+		return "", err
+	}
+	return string(adjustedData), nil
 }
 
 func newResponsesEncryptedReasoningStreamError(data string, streamResponse dto.ResponsesStreamResponse) *types.NewAPIError {

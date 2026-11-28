@@ -57,6 +57,13 @@ type ResponsesUsageInfo struct {
 	BuiltInTools map[string]*BuildInToolInfo
 }
 
+type CacheTokenFactorPolicySnapshot struct {
+	EffectiveFactor float64
+	Source          string
+	GroupFactor     *float64
+	ChannelFactor   *float64
+}
+
 type ChannelMeta struct {
 	ChannelType          int
 	ChannelId            int
@@ -73,6 +80,7 @@ type ChannelMeta struct {
 	HeadersOverride      map[string]any
 	ChannelSetting       dto.ChannelSettings
 	ChannelOtherSettings dto.ChannelOtherSettings
+	CacheTokenPolicy     *CacheTokenFactorPolicySnapshot `json:"-"`
 	UpstreamModelName    string
 	IsModelMapped        bool
 	SupportStreamOptions bool // 是否支持流式选项

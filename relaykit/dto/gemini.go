@@ -606,6 +606,7 @@ type GeminiUsageMetadata struct {
 	ToolUsePromptTokensDetails []GeminiPromptTokensDetails `json:"toolUsePromptTokensDetails"`
 	CandidatesTokensDetails    []GeminiPromptTokensDetails `json:"candidatesTokensDetails"`
 	BillingUsage               *BillingUsage               `json:"billing_usage,omitempty"`
+	CacheTokenFactorApplied    bool                        `json:"-"`
 }
 
 type GeminiPromptTokensDetails struct {

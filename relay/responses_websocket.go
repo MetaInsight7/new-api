@@ -583,6 +583,11 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 							info.StreamStatus.MarkFailed(code, rejection.Error.Type, rejection.Status)
 						}
 						accumulator.Observe(&event.ResponsesStreamResponse, incoming.body)
+						adjustedBody, adjustErr := adjustResponsesWSUsageForClient(info, &event.ResponsesStreamResponse, incoming.body)
+						if adjustErr != nil {
+							return types.NewError(adjustErr, types.ErrorCodeBadResponseBody)
+						}
+						incoming.body = adjustedBody
 						info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonDone, nil)
 						s.lastResponseID = responseID
 						state.terminal = terminalOf(incoming)
@@ -653,6 +658,11 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 					}
 				}
 				accumulator.Observe(&event.ResponsesStreamResponse, incoming.body)
+				adjustedBody, adjustErr := adjustResponsesWSUsageForClient(info, &event.ResponsesStreamResponse, incoming.body)
+				if adjustErr != nil {
+					return types.NewError(adjustErr, types.ErrorCodeBadResponseBody)
+				}
+				incoming.body = adjustedBody
 			}
 			switch event.Type {
 			case "response.completed", "response.done", "response.incomplete", "response.failed", "response.cancelled", "response.canceled":
@@ -725,6 +735,21 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			return nil
 		}
 	}
+}
+
+func adjustResponsesWSUsageForClient(info *relaycommon.RelayInfo, event *dto.ResponsesStreamResponse, body []byte) ([]byte, error) {
+	if event == nil || event.Response == nil || event.Response.Usage == nil {
+		return body, nil
+	}
+	usage, changed := service.AdjustCacheTokensForOpenAIClient(info, event.Response.Usage)
+	if !changed {
+		return body, nil
+	}
+	usageJSON, err := common.Marshal(usage)
+	if err != nil {
+		return nil, err
+	}
+	return ojson.SetRawBytes(body, "response.usage", usageJSON)
 }
 
 // A single generation is active, but a cancel can fail independently. Correlate

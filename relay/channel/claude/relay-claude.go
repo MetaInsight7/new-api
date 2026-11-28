@@ -18,6 +18,7 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/model_setting"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/gin-gonic/gin"
 )
 
@@ -124,7 +125,11 @@ func HandleStreamResponseData(c *gin.Context, info *relaycommon.RelayInfo, claud
 			}
 		}
 		countClaudeStreamBillableTools(info, &claudeResponse)
-		helper.ClaudeChunkData(c, claudeResponse, data)
+		clientData, adjustErr := adjustClaudeStreamDataForClient(info, &claudeResponse, data)
+		if adjustErr != nil {
+			return types.NewError(adjustErr, types.ErrorCodeBadResponseBody)
+		}
+		helper.ClaudeChunkData(c, claudeResponse, clientData)
 	} else if info.RelayFormat == types.RelayFormatOpenAI {
 		state, err := claudeToChatStreamState(info)
 		if err != nil {
@@ -144,6 +149,7 @@ func HandleStreamResponseData(c *gin.Context, info *relaycommon.RelayInfo, claud
 		if response == nil {
 			return nil
 		}
+		response = service.AdjustCacheTokensForClientResponse(info, response).(*dto.ChatCompletionsStreamResponse)
 		err = helper.ObjectData(c, response)
 		if err != nil {
 			logger.LogError(c, common.LogText("send_stream_response_failed: %s", err.Error()))
@@ -166,6 +172,40 @@ func HandleStreamResponseData(c *gin.Context, info *relaycommon.RelayInfo, claud
 		}
 	}
 	return nil
+}
+
+func adjustClaudeStreamDataForClient(info *relaycommon.RelayInfo, response *dto.ClaudeResponse, data string) (string, error) {
+	if response == nil {
+		return data, nil
+	}
+	adjustedData := common.StringToByteSlice(data)
+	if response.Message != nil && response.Message.Usage != nil {
+		usage, changed := service.AdjustCacheTokensForClaudeClient(info, response.Message.Usage)
+		if changed {
+			usageJSON, err := common.Marshal(usage)
+			if err != nil {
+				return "", err
+			}
+			adjustedData, err = ojson.SetRawBytes(adjustedData, "message.usage", usageJSON)
+			if err != nil {
+				return "", err
+			}
+		}
+	}
+	if response.Usage != nil {
+		usage, changed := service.AdjustCacheTokensForClaudeClient(info, response.Usage)
+		if changed {
+			usageJSON, err := common.Marshal(usage)
+			if err != nil {
+				return "", err
+			}
+			adjustedData, err = ojson.SetRawBytes(adjustedData, "usage", usageJSON)
+			if err != nil {
+				return "", err
+			}
+		}
+	}
+	return string(adjustedData), nil
 }
 
 func isClaudeHeartbeat(data string) bool {
@@ -316,7 +356,8 @@ func HandleStreamFinalResponse(c *gin.Context, info *relaycommon.RelayInfo, clau
 	} else if info.RelayFormat == types.RelayFormatOpenAI {
 		if info.ShouldIncludeUsage {
 			openAIUsage := buildOpenAIStyleUsageFromClaudeUsage(claudeInfo.Usage)
-			response := helper.GenerateFinalUsageResponse(claudeInfo.ResponseId, claudeInfo.Created, info.UpstreamModelName, openAIUsage)
+			clientUsage, _ := service.AdjustCacheTokensForOpenAIClient(info, &openAIUsage)
+			response := helper.GenerateFinalUsageResponse(claudeInfo.ResponseId, claudeInfo.Created, info.UpstreamModelName, *clientUsage)
 			err := helper.ObjectData(c, response)
 			if err != nil {
 				common.SysLog(common.LogText("send final response failed: %s", err.Error()))
@@ -403,6 +444,8 @@ func HandleClaudeResponseData(c *gin.Context, info *relaycommon.RelayInfo, claud
 	case types.RelayFormatOpenAI:
 		openaiResponse := ResponseClaude2OpenAI(&claudeResponse)
 		openaiResponse.Usage = buildOpenAIStyleUsageFromClaudeUsage(claudeInfo.Usage)
+		clientUsage, _ := service.AdjustCacheTokensForOpenAIClient(info, &openaiResponse.Usage)
+		openaiResponse.Usage = *clientUsage
 		responseData, err = common.Marshal(openaiResponse)
 		if err != nil {
 			return types.NewError(err, types.ErrorCodeBadResponseBody)
@@ -425,6 +468,19 @@ func HandleClaudeResponseData(c *gin.Context, info *relaycommon.RelayInfo, claud
 		}
 	case types.RelayFormatClaude:
 		responseData = data
+		if claudeResponse.Usage != nil {
+			clientUsage, changed := service.AdjustCacheTokensForClaudeClient(info, claudeResponse.Usage)
+			if changed {
+				usageJSON, marshalErr := common.Marshal(clientUsage)
+				if marshalErr != nil {
+					return types.NewError(marshalErr, types.ErrorCodeBadResponseBody)
+				}
+				responseData, err = ojson.SetRawBytes(responseData, "usage", usageJSON)
+				if err != nil {
+					return types.NewError(err, types.ErrorCodeBadResponseBody)
+				}
+			}
+		}
 	case types.RelayFormatGemini:
 		{
 			convertResult, convertErr := service.ConvertResponse(c, info, types.RelayFormatGemini, &claudeResponse)

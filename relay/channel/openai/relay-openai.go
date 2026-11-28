@@ -25,6 +25,13 @@ func sendStreamData(c *gin.Context, info *relaycommon.RelayInfo, data string, fo
 	if data == "" {
 		return nil
 	}
+	if info != nil && info.RelayFormat == types.RelayFormatOpenAI && service.CacheTokenAdjustmentEnabled(info) {
+		var err error
+		data, err = adjustOpenAIStreamDataForClient(info, data)
+		if err != nil {
+			return err
+		}
+	}
 
 	if !forceFormat && !thinkToContent {
 		return helper.StringData(c, data)
@@ -100,6 +107,31 @@ func sendStreamData(c *gin.Context, info *relaycommon.RelayInfo, data string, fo
 	}
 
 	return helper.ObjectData(c, lastStreamResponse)
+}
+
+func adjustOpenAIStreamDataForClient(info *relaycommon.RelayInfo, data string) (string, error) {
+	if !strings.Contains(data, `"usage"`) {
+		return data, nil
+	}
+	var streamResponse struct {
+		Usage *dto.Usage `json:"usage"`
+	}
+	if err := common.UnmarshalJsonStr(data, &streamResponse); err != nil || streamResponse.Usage == nil {
+		return data, nil
+	}
+	adjustedUsage, changed := service.AdjustCacheTokensForOpenAIClient(info, streamResponse.Usage)
+	if !changed {
+		return data, nil
+	}
+	usageJSON, err := common.Marshal(adjustedUsage)
+	if err != nil {
+		return "", err
+	}
+	adjustedData, err := ojson.SetRawBytes(common.StringToByteSlice(data), "usage", usageJSON)
+	if err != nil {
+		return "", err
+	}
+	return string(adjustedData), nil
 }
 
 func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {
@@ -335,11 +367,16 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 	}
 
 	applyUsagePostProcessing(info, &simpleResponse.Usage, responseBody)
+	clientUsage := &simpleResponse.Usage
+	adjustedClientUsage, cacheTokenUsageModified := service.AdjustCacheTokensForOpenAIClient(info, clientUsage)
+	if cacheTokenUsageModified {
+		clientUsage = adjustedClientUsage
+	}
 
 	switch info.RelayFormat {
 	case types.RelayFormatOpenAI:
-		if usageModified {
-			usageJSON, err := common.Marshal(simpleResponse.Usage)
+		if usageModified || cacheTokenUsageModified {
+			usageJSON, err := common.Marshal(clientUsage)
 			if err != nil {
 				return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 			}
@@ -349,7 +386,9 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 			}
 		}
 		if forceFormat {
-			responseBody, err = common.Marshal(simpleResponse)
+			clientResponse := simpleResponse
+			clientResponse.Usage = *clientUsage
+			responseBody, err = common.Marshal(clientResponse)
 			if err != nil {
 				return nil, types.NewError(err, types.ErrorCodeBadResponseBody)
 			}

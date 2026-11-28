@@ -351,6 +351,8 @@ const SENSITIVE_FORM_FIELDS = [
   'http_protocol',
   'http2_connection_shards',
   'tls_insecure_skip_verify',
+  'cache_token_factor_mode',
+  'cache_token_factor',
   'pass_through_body_enabled',
   'responses_websocket_enabled',
   'system_prompt',
@@ -681,10 +683,15 @@ export function ChannelMutateDrawer({
   const currentAdvancedCustom = formValues.advanced_custom
   const currentHeaderOverride = formValues.header_override
   const currentProxy = formValues.proxy
+  const cacheTokenFactorModeOptions = [
+    { value: 'inherit', label: t('Inherit billing group') },
+    { value: 'custom', label: t('Custom channel factor') },
+  ]
   useEffect(() => {
     setCodexOAuthOpen(false)
   }, [open, channelId, currentType])
   const currentHttpProtocol = formValues.http_protocol
+  const currentCacheTokenFactorMode = formValues.cache_token_factor_mode
   const {
     unlocked: doubaoApiEditUnlocked,
     handleClick: handleApiConfigSecretClick,
@@ -2550,6 +2557,106 @@ export function ChannelMutateDrawer({
           </FormItem>
         )}
       />
+    </div>
+  )
+
+  const cacheTokenFactorFields = (
+    <div
+      role='group'
+      aria-label={t('Cache billing adjustment')}
+      className={channelConfigurationBlockClassName(
+        configuration.blocks.billingAdjustment,
+        'flex flex-col gap-4'
+      )}
+    >
+      <CardHeading
+        title={t('Cache billing adjustment')}
+        status={configuration.blocks.billingAdjustment}
+        icon={<SlidersHorizontal className='h-4 w-4' />}
+        iconTone='info'
+      />
+      <fieldset
+        disabled={sensitiveLocked}
+        className='space-y-4 disabled:opacity-60'
+      >
+        <FormField
+          control={form.control}
+          name='cache_token_factor_mode'
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{t('Adjustment source')}</FormLabel>
+              <Select
+                items={cacheTokenFactorModeOptions}
+                value={field.value ?? 'inherit'}
+                onValueChange={(value) => {
+                  field.onChange(value)
+                  if (
+                    value === 'custom' &&
+                    form.getValues('cache_token_factor') === undefined
+                  ) {
+                    form.setValue('cache_token_factor', 1, {
+                      shouldDirty: true,
+                      shouldValidate: true,
+                    })
+                  }
+                }}
+              >
+                <FormControl>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                </FormControl>
+                <SelectContent alignItemWithTrigger={false}>
+                  <SelectGroup>
+                    {cacheTokenFactorModeOptions.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <FormDescription>
+                {t(
+                  'A custom channel factor overrides the selected billing group, including an explicit value of 1.'
+                )}
+              </FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        {currentCacheTokenFactorMode === 'custom' && (
+          <FormField
+            control={form.control}
+            name='cache_token_factor'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Cache token factor')}</FormLabel>
+                <FormControl>
+                  <Input
+                    type='number'
+                    min={0}
+                    max={1}
+                    step={0.0001}
+                    value={field.value ?? ''}
+                    onChange={(event) => {
+                      const value = event.target.value
+                      field.onChange(value === '' ? undefined : Number(value))
+                    }}
+                  />
+                </FormControl>
+                <FormDescription>
+                  {t(
+                    'Scales cache-read tokens for billing, logs, and returned usage. Cache writes are unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.'
+                  )}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        )}
+      </fieldset>
     </div>
   )
 
@@ -5134,6 +5241,7 @@ export function ChannelMutateDrawer({
           <>
             {redirectPanelActive ? redirectPanelNotice : modelMappingFields}
             {routingFields}
+            {cacheTokenFactorFields}
           </>
         }
         request={

@@ -8641,6 +8641,25 @@
     "{{block}} blocking · {{observe}} observe": "{{block}} 條攔截 · {{observe}} 條觀察",
     "{{count}} bans": "{{count}} 次封禁",
     "{{count}} blocked": "{{count}} 次攔截",
-    "{{count}} matches": "{{count}} 次命中"
+    "{{count}} matches": "{{count}} 次命中",
+    "Cache token billing factors": "快取 Token 計費係數",
+    "JSON map of billing group → cache-read token factor from 0 to 1. A channel custom value overrides this group value; omitted groups use 1. Billing, logs, and returned usage stay aligned while cache writes remain unchanged.": "計費分組到快取讀取 Token 係數（0 到 1）的 JSON 對應。渠道自訂值會覆蓋分組值；未設定的分組使用 1。計費、日誌與回傳用量保持一致，快取寫入不變。",
+    "Cache billing adjustment": "快取計費調整",
+    "Scale cache-read tokens from 0 to 1 for billing, logs, and returned usage. A channel custom value overrides its group. Cache writes stay unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "按 0 到 1 的係數調整計費、日誌和回傳用量中的快取讀取 Token。渠道自訂值覆蓋所屬分組。快取寫入不變；Anthropic 用量會將減少的快取讀取量歸入一般輸入。",
+    "No pricing groups configured": "尚未設定計費分組",
+    "Add a pricing group before setting its cache factor.": "請先新增計費分組，再設定其快取係數。",
+    "Cache token factor": "快取 Token 係數",
+    "Cache token factor for {{group}}": "{{group}} 的快取 Token 係數",
+    "Behavior": "行為",
+    "Default: keep 100% of cache-read tokens": "預設：保留 100% 的快取讀取 Token",
+    "Custom group factor": "自訂分組係數",
+    "1 (default)": "1（預設）",
+    "Adjustment source": "調整來源",
+    "Inherit billing group": "繼承計費分組",
+    "Custom channel factor": "自訂渠道係數",
+    "A custom channel factor overrides the selected billing group, including an explicit value of 1.": "自訂渠道係數會覆蓋所選計費分組，包括明確設定為 1。",
+    "Scales cache-read tokens for billing, logs, and returned usage. Cache writes are unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "調整計費、日誌和回傳用量中的快取讀取 Token。快取寫入不變；Anthropic 用量會將減少的快取讀取量歸入一般輸入。",
+    "Cache token factor must be between 0 and 1": "快取 Token 係數必須介於 0 和 1 之間",
+    "Cache token factor is required in custom mode": "自訂模式必須填寫快取 Token 係數"
   }
 }

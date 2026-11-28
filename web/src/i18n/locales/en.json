@@ -8641,6 +8641,25 @@
     "{{block}} blocking · {{observe}} observe": "{{block}} blocking · {{observe}} observe",
     "{{count}} bans": "{{count}} bans",
     "{{count}} blocked": "{{count}} blocked",
-    "{{count}} matches": "{{count}} matches"
+    "{{count}} matches": "{{count}} matches",
+    "Cache token billing factors": "Cache token billing factors",
+    "JSON map of billing group → cache-read token factor from 0 to 1. A channel custom value overrides this group value; omitted groups use 1. Billing, logs, and returned usage stay aligned while cache writes remain unchanged.": "JSON map of billing group → cache-read token factor from 0 to 1. A channel custom value overrides this group value; omitted groups use 1. Billing, logs, and returned usage stay aligned while cache writes remain unchanged.",
+    "Cache billing adjustment": "Cache billing adjustment",
+    "Scale cache-read tokens from 0 to 1 for billing, logs, and returned usage. A channel custom value overrides its group. Cache writes stay unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "Scale cache-read tokens from 0 to 1 for billing, logs, and returned usage. A channel custom value overrides its group. Cache writes stay unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.",
+    "No pricing groups configured": "No pricing groups configured",
+    "Add a pricing group before setting its cache factor.": "Add a pricing group before setting its cache factor.",
+    "Cache token factor": "Cache token factor",
+    "Cache token factor for {{group}}": "Cache token factor for {{group}}",
+    "Behavior": "Behavior",
+    "Default: keep 100% of cache-read tokens": "Default: keep 100% of cache-read tokens",
+    "Custom group factor": "Custom group factor",
+    "1 (default)": "1 (default)",
+    "Adjustment source": "Adjustment source",
+    "Inherit billing group": "Inherit billing group",
+    "Custom channel factor": "Custom channel factor",
+    "A custom channel factor overrides the selected billing group, including an explicit value of 1.": "A custom channel factor overrides the selected billing group, including an explicit value of 1.",
+    "Scales cache-read tokens for billing, logs, and returned usage. Cache writes are unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "Scales cache-read tokens for billing, logs, and returned usage. Cache writes are unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.",
+    "Cache token factor must be between 0 and 1": "Cache token factor must be between 0 and 1",
+    "Cache token factor is required in custom mode": "Cache token factor is required in custom mode"
   }
 }

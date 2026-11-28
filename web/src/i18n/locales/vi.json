@@ -8641,6 +8641,25 @@
     "{{block}} blocking · {{observe}} observe": "{{block}} chặn · {{observe}} theo dõi",
     "{{count}} bans": "{{count}} lượt khóa",
     "{{count}} blocked": "{{count}} lượt chặn",
-    "{{count}} matches": "{{count}} lượt khớp"
+    "{{count}} matches": "{{count}} lượt khớp",
+    "Cache token billing factors": "Hệ số tính phí token bộ nhớ đệm",
+    "JSON map of billing group → cache-read token factor from 0 to 1. A channel custom value overrides this group value; omitted groups use 1. Billing, logs, and returned usage stay aligned while cache writes remain unchanged.": "Đối tượng JSON ánh xạ nhóm tính phí tới hệ số token đọc từ bộ nhớ đệm trong khoảng 0 đến 1. Giá trị tùy chỉnh của kênh ghi đè giá trị nhóm; nhóm bị bỏ qua dùng 1. Việc tính phí, nhật ký và usage trả về luôn đồng nhất, còn token ghi bộ nhớ đệm không đổi.",
+    "Cache billing adjustment": "Điều chỉnh tính phí bộ nhớ đệm",
+    "Scale cache-read tokens from 0 to 1 for billing, logs, and returned usage. A channel custom value overrides its group. Cache writes stay unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "Áp dụng hệ số từ 0 đến 1 cho token đọc bộ nhớ đệm trong tính phí, nhật ký và usage trả về. Giá trị tùy chỉnh của kênh ghi đè nhóm. Token ghi bộ nhớ đệm không đổi; usage Anthropic chuyển phần bị giảm thành đầu vào thông thường.",
+    "No pricing groups configured": "Chưa cấu hình nhóm tính phí",
+    "Add a pricing group before setting its cache factor.": "Hãy thêm nhóm tính phí trước khi đặt hệ số bộ nhớ đệm.",
+    "Cache token factor": "Hệ số token bộ nhớ đệm",
+    "Cache token factor for {{group}}": "Hệ số token bộ nhớ đệm cho {{group}}",
+    "Behavior": "Hành vi",
+    "Default: keep 100% of cache-read tokens": "Mặc định: giữ 100% token đọc bộ nhớ đệm",
+    "Custom group factor": "Hệ số nhóm tùy chỉnh",
+    "1 (default)": "1 (mặc định)",
+    "Adjustment source": "Nguồn điều chỉnh",
+    "Inherit billing group": "Kế thừa nhóm tính phí",
+    "Custom channel factor": "Hệ số kênh tùy chỉnh",
+    "A custom channel factor overrides the selected billing group, including an explicit value of 1.": "Hệ số kênh tùy chỉnh ghi đè nhóm tính phí đã chọn, kể cả khi đặt rõ giá trị 1.",
+    "Scales cache-read tokens for billing, logs, and returned usage. Cache writes are unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "Điều chỉnh token đọc bộ nhớ đệm trong tính phí, nhật ký và usage trả về. Token ghi bộ nhớ đệm không đổi; usage Anthropic chuyển phần bị giảm thành đầu vào thông thường.",
+    "Cache token factor must be between 0 and 1": "Hệ số token bộ nhớ đệm phải nằm trong khoảng 0 đến 1",
+    "Cache token factor is required in custom mode": "Chế độ tùy chỉnh yêu cầu hệ số token bộ nhớ đệm"
   }
 }

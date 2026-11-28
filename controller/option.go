@@ -360,6 +360,12 @@ func UpdateOption(c *gin.Context) {
 			})
 			return
 		}
+	case "GroupCacheTokenFactor":
+		err = ratio_setting.CheckGroupCacheTokenFactor(option.Value.(string))
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
 	case "gemini.safety_settings":
 		err = model_setting.ValidateGeminiSafetySettings(option.Value.(string))
 		if err != nil {

@@ -1569,6 +1569,9 @@ func (channel *Channel) ValidateSettings() error {
 	if err := channelParams.ValidateHTTPTransport(); err != nil {
 		return err
 	}
+	if err := channelParams.ValidateCacheTokenFactor(); err != nil {
+		return err
+	}
 	if channel.Type == constant.ChannelTypeCodex {
 		if err := channelParams.ValidateCodexFingerprintMode(); err != nil {
 			return err

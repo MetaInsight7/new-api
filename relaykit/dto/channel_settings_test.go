@@ -59,6 +59,24 @@ func TestAdvancedCustomValidateResponsesToChatConverterPath(t *testing.T) {
 	}
 }
 
+func TestChannelSettingsCacheTokenFactor(t *testing.T) {
+	assert.Equal(t, 1.0, (ChannelSettings{}).EffectiveCacheTokenFactor())
+
+	zero := 0.0
+	settings := ChannelSettings{CacheTokenFactor: &zero}
+	require.NoError(t, settings.ValidateCacheTokenFactor())
+	assert.Zero(t, settings.EffectiveCacheTokenFactor())
+
+	one := 1.0
+	require.NoError(t, (ChannelSettings{CacheTokenFactor: &one}).ValidateCacheTokenFactor())
+
+	negative := -0.01
+	require.Error(t, (ChannelSettings{CacheTokenFactor: &negative}).ValidateCacheTokenFactor())
+
+	aboveOne := 1.01
+	require.Error(t, (ChannelSettings{CacheTokenFactor: &aboveOne}).ValidateCacheTokenFactor())
+}
+
 func TestAdvancedCustomValidateModelListRouteConstraints(t *testing.T) {
 	valid := &AdvancedCustomConfig{
 		Routes: []AdvancedCustomRoute{

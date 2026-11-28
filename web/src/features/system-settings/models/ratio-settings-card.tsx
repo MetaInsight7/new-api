@@ -136,6 +136,22 @@ const createGroupSchema = (t: Translate) =>
   z.object({
     GroupRatio: createJsonStringField(t),
     GroupModelRatio: createGroupModelRatioSchema(t),
+    GroupCacheTokenFactor: createJsonStringField(t, {
+      predicate: (parsed) =>
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        !Array.isArray(parsed) &&
+        Object.entries(parsed).every(
+          ([group, factor]) =>
+            group.trim().length > 0 &&
+            typeof factor === 'number' &&
+            Number.isFinite(factor) &&
+            factor >= 0 &&
+            factor <= 1
+        ),
+      predicateMessage:
+        'Expected a JSON object mapping groups to factors between 0 and 1',
+    }),
     TopupGroupRatio: createJsonStringField(t),
     UserUsableGroups: createJsonStringField(t),
     GroupGroupRatio: createJsonStringField(t),
@@ -248,6 +264,9 @@ export function RatioSettingsCard({
   const groupNormalizedDefaults = useRef({
     GroupRatio: normalizeJsonString(groupDefaults.GroupRatio),
     GroupModelRatio: normalizeJsonString(groupDefaults.GroupModelRatio),
+    GroupCacheTokenFactor: normalizeJsonString(
+      groupDefaults.GroupCacheTokenFactor
+    ),
     TopupGroupRatio: normalizeJsonString(groupDefaults.TopupGroupRatio),
     UserUsableGroups: normalizeJsonString(groupDefaults.UserUsableGroups),
     GroupGroupRatio: normalizeJsonString(groupDefaults.GroupGroupRatio),
@@ -289,6 +308,9 @@ export function RatioSettingsCard({
       ...groupDefaults,
       GroupRatio: formatJsonForTextarea(groupDefaults.GroupRatio),
       GroupModelRatio: formatJsonForTextarea(groupDefaults.GroupModelRatio),
+      GroupCacheTokenFactor: formatJsonForTextarea(
+        groupDefaults.GroupCacheTokenFactor
+      ),
       TopupGroupRatio: formatJsonForTextarea(groupDefaults.TopupGroupRatio),
       UserUsableGroups: formatJsonForTextarea(groupDefaults.UserUsableGroups),
       GroupGroupRatio: formatJsonForTextarea(groupDefaults.GroupGroupRatio),
@@ -340,6 +362,9 @@ export function RatioSettingsCard({
     groupNormalizedDefaults.current = {
       GroupRatio: normalizeJsonString(groupDefaults.GroupRatio),
       GroupModelRatio: normalizeJsonString(groupDefaults.GroupModelRatio),
+      GroupCacheTokenFactor: normalizeJsonString(
+        groupDefaults.GroupCacheTokenFactor
+      ),
       TopupGroupRatio: normalizeJsonString(groupDefaults.TopupGroupRatio),
       UserUsableGroups: normalizeJsonString(groupDefaults.UserUsableGroups),
       GroupGroupRatio: normalizeJsonString(groupDefaults.GroupGroupRatio),
@@ -355,6 +380,9 @@ export function RatioSettingsCard({
       ...groupDefaults,
       GroupRatio: formatJsonForTextarea(groupDefaults.GroupRatio),
       GroupModelRatio: formatJsonForTextarea(groupDefaults.GroupModelRatio),
+      GroupCacheTokenFactor: formatJsonForTextarea(
+        groupDefaults.GroupCacheTokenFactor
+      ),
       TopupGroupRatio: formatJsonForTextarea(groupDefaults.TopupGroupRatio),
       UserUsableGroups: formatJsonForTextarea(groupDefaults.UserUsableGroups),
       GroupGroupRatio: formatJsonForTextarea(groupDefaults.GroupGroupRatio),
@@ -420,6 +448,9 @@ export function RatioSettingsCard({
       const normalized = {
         GroupRatio: normalizeJsonString(values.GroupRatio),
         GroupModelRatio: normalizeJsonString(values.GroupModelRatio),
+        GroupCacheTokenFactor: normalizeJsonString(
+          values.GroupCacheTokenFactor
+        ),
         TopupGroupRatio: normalizeJsonString(values.TopupGroupRatio),
         UserUsableGroups: normalizeJsonString(values.UserUsableGroups),
         GroupGroupRatio: normalizeJsonString(values.GroupGroupRatio),

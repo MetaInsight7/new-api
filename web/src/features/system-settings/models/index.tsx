@@ -61,6 +61,7 @@ const defaultModelSettings: ModelSettings = {
   TopupGroupRatio: '',
   GroupRatio: '',
   GroupModelRatio: '{}',
+  GroupCacheTokenFactor: '{}',
   UserUsableGroups: '',
   GroupGroupRatio: '',
   AutoGroups: '',

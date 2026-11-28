@@ -446,6 +446,8 @@ func postTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	if originUsage != nil && !zeroLocalUsage {
 		ObserveChannelAffinityUsageCacheByRelayFormat(ctx, billingUsage, relayInfo.GetFinalRequestRelayFormat())
 	}
+	performanceUsage := billingUsage
+	billingUsage, cacheTokenAdjustment := applyCacheTokenBillingFactor(relayInfo, billingUsage)
 
 	adminRejectReason := common.GetContextKeyString(ctx, constant.ContextKeyAdminRejectReason)
 	summary := calculateTextQuotaSummary(ctx, relayInfo, billingUsage)
@@ -550,6 +552,7 @@ func postTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	} else {
 		other = GenerateTextOtherInfo(ctx, relayInfo, summary.ModelRatio, summary.GroupRatio, summary.CompletionRatio, summary.CacheTokens, summary.CacheRatio, summary.ModelPrice, relayInfo.PriceData.GroupRatioInfo.GroupSpecialRatio)
 	}
+	appendCacheTokenAdjustmentForLog(other, cacheTokenAdjustment)
 	appendUsageBillingPathForLog(other, common.GetContextKeyBool(ctx, constant.ContextKeyLocalCountTokens), originUsage)
 	if adminRejectReason != "" {
 		other.SetAdmin("reject_reason", adminRejectReason)
@@ -616,7 +619,13 @@ func postTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 		Group:            relayInfo.UsingGroup,
 		Other:            other,
 	})
-	perfmetrics.RecordChannelTokens(relayInfo, int64(summary.PromptTokens), int64(summary.CompletionTokens))
-	relayInfo.PerformanceOutputTokens = int64(summary.CompletionTokens)
+	performancePromptTokens := summary.PromptTokens
+	performanceCompletionTokens := summary.CompletionTokens
+	if performanceUsage != nil {
+		performancePromptTokens = performanceUsage.PromptTokens
+		performanceCompletionTokens = performanceUsage.CompletionTokens
+	}
+	perfmetrics.RecordChannelTokens(relayInfo, int64(performancePromptTokens), int64(performanceCompletionTokens))
+	relayInfo.PerformanceOutputTokens = int64(performanceCompletionTokens)
 	return settleErr
 }

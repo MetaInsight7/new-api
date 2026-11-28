@@ -8641,6 +8641,25 @@
     "{{block}} blocking · {{observe}} observe": "{{block}} blocage · {{observe}} observation",
     "{{count}} bans": "{{count}} bannissements",
     "{{count}} blocked": "{{count}} bloquées",
-    "{{count}} matches": "{{count}} correspondances"
+    "{{count}} matches": "{{count}} correspondances",
+    "Cache token billing factors": "Facteurs de facturation des tokens en cache",
+    "JSON map of billing group → cache-read token factor from 0 to 1. A channel custom value overrides this group value; omitted groups use 1. Billing, logs, and returned usage stay aligned while cache writes remain unchanged.": "Objet JSON associant chaque groupe de facturation à un facteur de tokens lus du cache entre 0 et 1. Une valeur personnalisée du canal remplace celle du groupe ; les groupes omis utilisent 1. La facturation, les journaux et l’usage renvoyé restent cohérents, sans modifier les écritures de cache.",
+    "Cache billing adjustment": "Ajustement de la facturation du cache",
+    "Scale cache-read tokens from 0 to 1 for billing, logs, and returned usage. A channel custom value overrides its group. Cache writes stay unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "Applique un facteur de 0 à 1 aux tokens lus du cache pour la facturation, les journaux et l’usage renvoyé. Une valeur personnalisée du canal remplace celle du groupe. Les écritures de cache restent inchangées ; pour Anthropic, la réduction est reclassée en entrée ordinaire.",
+    "No pricing groups configured": "Aucun groupe de facturation configuré",
+    "Add a pricing group before setting its cache factor.": "Ajoutez un groupe de facturation avant de définir son facteur de cache.",
+    "Cache token factor": "Facteur de tokens en cache",
+    "Cache token factor for {{group}}": "Facteur de tokens en cache pour {{group}}",
+    "Behavior": "Comportement",
+    "Default: keep 100% of cache-read tokens": "Par défaut : conserver 100 % des tokens lus du cache",
+    "Custom group factor": "Facteur de groupe personnalisé",
+    "1 (default)": "1 (par défaut)",
+    "Adjustment source": "Source de l’ajustement",
+    "Inherit billing group": "Hériter du groupe de facturation",
+    "Custom channel factor": "Facteur de canal personnalisé",
+    "A custom channel factor overrides the selected billing group, including an explicit value of 1.": "Un facteur de canal personnalisé remplace celui du groupe de facturation sélectionné, y compris avec la valeur explicite 1.",
+    "Scales cache-read tokens for billing, logs, and returned usage. Cache writes are unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "Ajuste les tokens lus du cache pour la facturation, les journaux et l’usage renvoyé. Les écritures de cache restent inchangées ; pour Anthropic, la réduction est reclassée en entrée ordinaire.",
+    "Cache token factor must be between 0 and 1": "Le facteur de tokens en cache doit être compris entre 0 et 1",
+    "Cache token factor is required in custom mode": "Le facteur de tokens en cache est requis en mode personnalisé"
   }
 }

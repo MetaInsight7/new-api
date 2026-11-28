@@ -8641,6 +8641,25 @@
     "{{block}} blocking · {{observe}} observe": "{{block}} 条拦截 · {{observe}} 条观察",
     "{{count}} bans": "{{count}} 次封禁",
     "{{count}} blocked": "{{count}} 次拦截",
-    "{{count}} matches": "{{count}} 次命中"
+    "{{count}} matches": "{{count}} 次命中",
+    "Cache token billing factors": "缓存 Token 计费系数",
+    "JSON map of billing group → cache-read token factor from 0 to 1. A channel custom value overrides this group value; omitted groups use 1. Billing, logs, and returned usage stay aligned while cache writes remain unchanged.": "计费分组到缓存读取 Token 系数（0 到 1）的 JSON 映射。渠道自定义值会覆盖分组值；未配置的分组使用 1。计费、日志与返回用量保持一致，缓存写入不变。",
+    "Cache billing adjustment": "缓存计费调整",
+    "Scale cache-read tokens from 0 to 1 for billing, logs, and returned usage. A channel custom value overrides its group. Cache writes stay unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "按 0 到 1 的系数调整计费、日志和返回用量中的缓存读取 Token。渠道自定义值覆盖所属分组。缓存写入不变；Anthropic 用量会将减少的缓存读取量归入普通输入。",
+    "No pricing groups configured": "尚未配置计费分组",
+    "Add a pricing group before setting its cache factor.": "请先添加计费分组，再设置其缓存系数。",
+    "Cache token factor": "缓存 Token 系数",
+    "Cache token factor for {{group}}": "{{group}} 的缓存 Token 系数",
+    "Behavior": "行为",
+    "Default: keep 100% of cache-read tokens": "默认：保留 100% 的缓存读取 Token",
+    "Custom group factor": "自定义分组系数",
+    "1 (default)": "1（默认）",
+    "Adjustment source": "调整来源",
+    "Inherit billing group": "继承计费分组",
+    "Custom channel factor": "自定义渠道系数",
+    "A custom channel factor overrides the selected billing group, including an explicit value of 1.": "自定义渠道系数会覆盖所选计费分组，包括显式设置为 1。",
+    "Scales cache-read tokens for billing, logs, and returned usage. Cache writes are unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "调整计费、日志和返回用量中的缓存读取 Token。缓存写入不变；Anthropic 用量会将减少的缓存读取量归入普通输入。",
+    "Cache token factor must be between 0 and 1": "缓存 Token 系数必须在 0 到 1 之间",
+    "Cache token factor is required in custom mode": "自定义模式必须填写缓存 Token 系数"
   }
 }

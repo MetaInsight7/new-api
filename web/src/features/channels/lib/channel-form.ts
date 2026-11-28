@@ -281,6 +281,12 @@ export const channelFormSchema = z
     http_protocol: z.enum(['auto', 'http1']).optional(),
     http2_connection_shards: z.number().int().optional(),
     tls_insecure_skip_verify: z.boolean().optional(),
+    cache_token_factor_mode: z.enum(['inherit', 'custom']).optional(),
+    cache_token_factor: z
+      .number()
+      .min(0, 'Cache token factor must be between 0 and 1')
+      .max(1, 'Cache token factor must be between 0 and 1')
+      .optional(),
     pass_through_body_enabled: z.boolean().optional(),
     responses_websocket_enabled: z.boolean().optional(),
     system_prompt: z.string().optional(),
@@ -444,6 +450,16 @@ export const channelFormSchema = z
         ERROR_MESSAGES.INVALID_HTTP1_WITH_SHARDS
       )
     }
+    if (
+      data.cache_token_factor_mode === 'custom' &&
+      data.cache_token_factor === undefined
+    ) {
+      addRequiredIssue(
+        ctx,
+        'cache_token_factor',
+        'Cache token factor is required in custom mode'
+      )
+    }
   })
 
 export type ChannelFormValues = z.infer<typeof channelFormSchema>
@@ -490,6 +506,8 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   http_protocol: HTTP_PROTOCOL_AUTO,
   http2_connection_shards: 1,
   tls_insecure_skip_verify: false,
+  cache_token_factor_mode: 'inherit',
+  cache_token_factor: undefined,
   pass_through_body_enabled: false,
   responses_websocket_enabled: false,
   system_prompt: '',
@@ -543,6 +561,8 @@ export function transformChannelToFormDefaults(
     http_protocol: HTTP_PROTOCOL_AUTO as 'auto' | 'http1',
     http2_connection_shards: 1,
     tls_insecure_skip_verify: false,
+    cache_token_factor_mode: 'inherit' as 'inherit' | 'custom',
+    cache_token_factor: undefined as number | undefined,
     pass_through_body_enabled: false,
     responses_websocket_enabled: false,
     system_prompt: '',
@@ -558,6 +578,7 @@ export function transformChannelToFormDefaults(
       const shards = normalizeHttp2ConnectionShards(
         parsed.http2_connection_shards
       )
+      const hasCacheTokenFactor = Object.hasOwn(parsed, 'cache_token_factor')
       extraSettings = {
         task_plugin_key: parsed.task_plugin_key || '',
         task_extend_plugin_keys: readTaskExtendPluginKeys(channel.type, parsed),
@@ -572,6 +593,11 @@ export function transformChannelToFormDefaults(
         http_protocol: protocol,
         http2_connection_shards: protocol === HTTP_PROTOCOL_HTTP1 ? 1 : shards,
         tls_insecure_skip_verify: parsed.tls_insecure_skip_verify === true,
+        cache_token_factor_mode: hasCacheTokenFactor ? 'custom' : 'inherit',
+        cache_token_factor:
+          hasCacheTokenFactor && typeof parsed.cache_token_factor === 'number'
+            ? parsed.cache_token_factor
+            : undefined,
         pass_through_body_enabled: parsed.pass_through_body_enabled || false,
         responses_websocket_enabled:
           parsed.responses_websocket_enabled === true,
@@ -770,6 +796,12 @@ export function buildSettingJSON(formData: ChannelFormValues): string {
   }
   if (formData.tls_insecure_skip_verify === true) {
     settingObj.tls_insecure_skip_verify = true
+  }
+  if (
+    formData.cache_token_factor_mode === 'custom' &&
+    formData.cache_token_factor !== undefined
+  ) {
+    settingObj.cache_token_factor = formData.cache_token_factor
   }
 
   return JSON.stringify(settingObj)

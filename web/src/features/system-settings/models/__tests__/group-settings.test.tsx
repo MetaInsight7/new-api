@@ -38,6 +38,7 @@ import { createGroupModelRatioSchema } from '../lib/group-model-ratio'
 const defaults = {
   GroupRatio: '{"default":1,"vip":0.8}',
   GroupModelRatio: '{}',
+  GroupCacheTokenFactor: '{"vip":0.9}',
   TopupGroupRatio: '{"vip":1.2}',
   UserUsableGroups: '{"default":"Standard access","vip":"Premium access"}',
   GroupGroupRatio: '{}',
@@ -50,6 +51,7 @@ const defaults = {
 const schema = z.object({
   GroupRatio: z.string(),
   GroupModelRatio: createGroupModelRatioSchema((key) => key),
+  GroupCacheTokenFactor: z.string(),
   TopupGroupRatio: z.string(),
   UserUsableGroups: z.string(),
   GroupGroupRatio: z.string(),
@@ -265,7 +267,9 @@ describe('group settings workspace', () => {
         .map((input) => input.value)
     ).toEqual(['group_2', 'group_1', 'default', 'vip'])
 
-    await user.click(screen.getByRole('button', { name: 'Save group settings' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
     await waitFor(() => expect(onSave).toHaveBeenCalled())
     const saved = onSave.mock.calls[0][0]
     expect(JSON.parse(saved.GroupRatio)).toEqual({
@@ -281,7 +285,34 @@ describe('group settings workspace', () => {
       vip: 'Premium access',
     })
     expect(JSON.parse(saved.TopupGroupRatio)).toEqual({ vip: 1.2 })
+    expect(JSON.parse(saved.GroupCacheTokenFactor)).toEqual({ vip: 0.9 })
     expect(saved.AutoGroups).toBe(defaults.AutoGroups)
+  })
+
+  it('edits cache factors independently and removes an empty override', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async (_values: typeof defaults) => {})
+    render(<Fixture onSave={onSave} />)
+
+    const defaultFactor = screen.getByRole('spinbutton', {
+      name: 'Cache token factor for default',
+    })
+    const vipFactor = screen.getByRole('spinbutton', {
+      name: 'Cache token factor for vip',
+    })
+    expect(defaultFactor).toHaveValue(null)
+    expect(vipFactor).toHaveValue(0.9)
+
+    await user.type(defaultFactor, '0.75')
+    await user.clear(vipFactor)
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+
+    expect(JSON.parse(onSave.mock.calls[0][0].GroupCacheTokenFactor)).toEqual({
+      default: 0.75,
+    })
   })
 
   it('keeps unfinished visibility rules while switching sections and supports keyboard tabs', async () => {

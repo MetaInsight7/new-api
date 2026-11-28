@@ -8641,6 +8641,25 @@
     "{{block}} blocking · {{observe}} observe": "ブロック {{block}} · 監視 {{observe}}",
     "{{count}} bans": "自動停止 {{count}} 件",
     "{{count}} blocked": "ブロック {{count}} 件",
-    "{{count}} matches": "一致 {{count}} 件"
+    "{{count}} matches": "一致 {{count}} 件",
+    "Cache token billing factors": "キャッシュトークン課金係数",
+    "JSON map of billing group → cache-read token factor from 0 to 1. A channel custom value overrides this group value; omitted groups use 1. Billing, logs, and returned usage stay aligned while cache writes remain unchanged.": "課金グループから 0〜1 のキャッシュ読み取りトークン係数への JSON マップです。チャネルのカスタム値はグループ値を上書きし、省略したグループは 1 を使用します。キャッシュ書き込みは変更せず、課金・ログ・返却 usage を一致させます。",
+    "Cache billing adjustment": "キャッシュ課金調整",
+    "Scale cache-read tokens from 0 to 1 for billing, logs, and returned usage. A channel custom value overrides its group. Cache writes stay unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "課金・ログ・返却 usage のキャッシュ読み取りトークンに 0〜1 の係数を適用します。チャネルのカスタム値は所属グループを上書きします。キャッシュ書き込みは変更せず、Anthropic usage では減少分を通常入力に再分類します。",
+    "No pricing groups configured": "課金グループが設定されていません",
+    "Add a pricing group before setting its cache factor.": "キャッシュ係数を設定する前に課金グループを追加してください。",
+    "Cache token factor": "キャッシュトークン係数",
+    "Cache token factor for {{group}}": "{{group}} のキャッシュトークン係数",
+    "Behavior": "動作",
+    "Default: keep 100% of cache-read tokens": "既定：キャッシュ読み取りトークンを 100% 維持",
+    "Custom group factor": "カスタムグループ係数",
+    "1 (default)": "1（既定）",
+    "Adjustment source": "調整元",
+    "Inherit billing group": "課金グループを継承",
+    "Custom channel factor": "カスタムチャネル係数",
+    "A custom channel factor overrides the selected billing group, including an explicit value of 1.": "カスタムチャネル係数は、明示的な値 1 を含め、選択した課金グループを上書きします。",
+    "Scales cache-read tokens for billing, logs, and returned usage. Cache writes are unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "課金・ログ・返却 usage のキャッシュ読み取りトークンを調整します。キャッシュ書き込みは変更せず、Anthropic usage では減少分を通常入力に再分類します。",
+    "Cache token factor must be between 0 and 1": "キャッシュトークン係数は 0〜1 の範囲で指定してください",
+    "Cache token factor is required in custom mode": "カスタムモードではキャッシュトークン係数が必要です"
   }
 }

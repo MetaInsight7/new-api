@@ -1992,6 +1992,34 @@ test('turning on the upstream TLS verification skip saves it in the channel sett
   })
 })
 
+test('a custom cache factor defaults to an explicit one and overrides group inheritance', async () => {
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true } })
+  const user = userEvent.setup()
+  render(<ConfigurationHarness currentRow={editingChannel} />)
+  await screen.findByDisplayValue('Existing channel')
+
+  const routingTab = screen.getByRole('tab', { name: /Routing & Mapping/ })
+  await user.click(routingTab)
+  const source = screen.getByRole('combobox', { name: 'Adjustment source' })
+  expect(source).toHaveTextContent('Inherit billing group')
+  await user.click(source)
+  await user.click(
+    screen.getByRole('option', { name: 'Custom channel factor' })
+  )
+
+  expect(
+    screen.getByRole('spinbutton', { name: 'Cache token factor' })
+  ).toHaveValue(1)
+  expect(routingTab).toHaveAccessibleName(/Configured/)
+
+  await user.click(screen.getByRole('button', { name: 'Update Channel' }))
+  await waitFor(() => expect(put).toHaveBeenCalled())
+  const payload = put.mock.calls[0]?.[1] as { setting: string }
+  expect(JSON.parse(payload.setting)).toMatchObject({ cache_token_factor: 1 })
+})
+
 test('an invalid edit switches categories and replaces configured styling with the field error', async () => {
   const user = userEvent.setup()
   render(<ConfigurationHarness currentRow={editingChannel} />)

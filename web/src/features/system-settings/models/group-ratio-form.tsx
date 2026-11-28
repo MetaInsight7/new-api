@@ -70,6 +70,7 @@ import { parseGroupModelRatios } from './lib/group-model-ratio'
 type GroupFormValues = {
   GroupRatio: string
   GroupModelRatio: string
+  GroupCacheTokenFactor: string
   TopupGroupRatio: string
   UserUsableGroups: string
   GroupGroupRatio: string
@@ -181,6 +182,7 @@ export const GroupRatioForm = memo(function GroupRatioForm({
             section={section}
             onSectionChange={setSection}
             groupRatio={values.GroupRatio ?? ''}
+            groupCacheTokenFactor={values.GroupCacheTokenFactor ?? ''}
             groupModelRatioEditor={
               <GroupModelRatioEditor
                 value={values.GroupModelRatio ?? ''}
@@ -300,6 +302,32 @@ export const GroupRatioForm = memo(function GroupRatioForm({
                       'Optional multiplier per user group used when calculating recharge pricing. Provide a JSON object such as'
                     )}
                     {` { "default": 1, "vip": 1.2 }`}.
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name='GroupCacheTokenFactor'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Cache token billing factors')}</FormLabel>
+                  <FormControl>
+                    <JsonCodeEditor
+                      value={field.value}
+                      onChange={field.onChange}
+                      name={field.name}
+                      onBlur={field.onBlur}
+                      textareaRef={field.ref}
+                      heightClassName='h-40 min-h-40 max-h-40'
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    {t(
+                      'JSON map of billing group → cache-read token factor from 0 to 1. A channel custom value overrides this group value; omitted groups use 1. Billing, logs, and returned usage stay aligned while cache writes remain unchanged.'
+                    )}
                   </FormDescription>
                   <FormMessage />
                 </FormItem>

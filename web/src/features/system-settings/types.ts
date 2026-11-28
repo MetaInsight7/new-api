@@ -278,6 +278,7 @@ export type ModelSettings = {
   TopupGroupRatio: string
   GroupRatio: string
   GroupModelRatio: string
+  GroupCacheTokenFactor: string
   UserUsableGroups: string
   GroupGroupRatio: string
   AutoGroups: string
@@ -320,6 +321,7 @@ export type BillingSettings = {
   TopupGroupRatio: string
   GroupRatio: string
   GroupModelRatio: string
+  GroupCacheTokenFactor: string
   UserUsableGroups: string
   GroupGroupRatio: string
   AutoGroups: string

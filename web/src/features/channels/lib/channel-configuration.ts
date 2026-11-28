@@ -59,6 +59,10 @@ const CONFIGURATION_BLOCKS = {
       'auto_ban',
     ],
   },
+  billingAdjustment: {
+    section: 'routing',
+    fields: ['cache_token_factor_mode', 'cache_token_factor'],
+  },
   overrideRules: {
     section: 'request',
     fields: [
@@ -174,6 +178,7 @@ export function getChannelConfigurationState(
       values.test_model?.trim() ||
       (values.auto_ban ?? 1) !== 1
     ),
+    billingAdjustment: values.cache_token_factor_mode === 'custom',
     overrideRules:
       hasConfiguredJson(values.status_code_mapping) ||
       hasConfiguredJson(values.param_override) ||

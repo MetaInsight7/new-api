@@ -11,6 +11,7 @@ func ConvertResponse(c *gin.Context, info *relaycommon.RelayInfo, target types.R
 	result, err := relayconvert.ConvertResponse(c, info, target, response)
 	if result != nil {
 		info.RecordConversionDiagnostics(c, result.Diagnostics)
+		result.Value = AdjustCacheTokensForClientResponse(info, result.Value)
 	}
 	return result, err
 }
@@ -19,6 +20,7 @@ func ConvertStreamResponse(c *gin.Context, info *relaycommon.RelayInfo, target t
 	result, err := relayconvert.ConvertStreamResponse(c, info, target, response)
 	if result != nil {
 		info.RecordConversionDiagnostics(c, result.Diagnostics)
+		result.Value = AdjustCacheTokensForClientResponse(info, result.Value)
 	}
 	return result, err
 }
@@ -28,6 +30,9 @@ func ConvertStreamResponseChunk(c *gin.Context, info *relaycommon.RelayInfo, sta
 	if state != nil {
 		info.RecordConversionDiagnostics(c, state.Diagnostics())
 	}
+	for index := range results {
+		results[index].Value = AdjustCacheTokensForClientResponse(info, results[index].Value)
+	}
 	return results, err
 }
 
@@ -35,6 +40,9 @@ func FinalizeStreamResponse(c *gin.Context, info *relaycommon.RelayInfo, state *
 	results, err := relayconvert.FinalizeStreamResponse(c, info, state)
 	if state != nil {
 		info.RecordConversionDiagnostics(c, state.Diagnostics())
+	}
+	for index := range results {
+		results[index].Value = AdjustCacheTokensForClientResponse(info, results[index].Value)
 	}
 	return results, err
 }
