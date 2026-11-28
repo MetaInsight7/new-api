@@ -439,6 +439,10 @@ func runResponsesImageBillingStream(t *testing.T, events ...string) *relaycommon
 }
 
 func runCodexResponsesTerminalStream(t *testing.T, events ...string) (*dto.Usage, *types.NewAPIError, *httptest.ResponseRecorder, *relaycommon.RelayInfo) {
+	return runCodexResponsesTerminalStreamWithConfig(t, nil, events...)
+}
+
+func runCodexResponsesTerminalStreamWithConfig(t *testing.T, configure func(*relaycommon.RelayInfo), events ...string) (*dto.Usage, *types.NewAPIError, *httptest.ResponseRecorder, *relaycommon.RelayInfo) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	oldTimeout := constant.StreamingTimeout
@@ -467,6 +471,9 @@ func runCodexResponsesTerminalStream(t *testing.T, events ...string) (*dto.Usage
 			UpstreamModelName: "gpt-5.1-codex",
 		},
 		StreamStatus: relaycommon.NewStreamStatus(),
+	}
+	if configure != nil {
+		configure(info)
 	}
 	resp := &http.Response{
 		StatusCode: http.StatusOK,
@@ -592,8 +599,11 @@ func TestOaiResponsesStreamHandlerDoesNotReplayEncryptedReasoningFailureAfterOut
 }
 
 func TestOaiResponsesStreamHandlerDoesNotReplayEncryptedReasoningFailureWithUsage(t *testing.T) {
-	usage, apiErr, recorder, _ := runCodexResponsesTerminalStream(t,
-		`{"type":"response.failed","response":{"status":"failed","usage":{"input_tokens":11,"output_tokens":3,"total_tokens":14},"error":{"type":"invalid_request_error","code":"invalid_encrypted_content","message":"The encrypted content could not be verified"}}}`,
+	usage, apiErr, recorder, _ := runCodexResponsesTerminalStreamWithConfig(t, func(info *relaycommon.RelayInfo) {
+		factor := 0.5
+		info.ChannelSetting.CacheTokenFactor = &factor
+	},
+		`{"type":"response.failed","response":{"status":"failed","usage":{"input_tokens":11,"output_tokens":3,"total_tokens":14,"input_tokens_details":{"cached_tokens":4}},"error":{"type":"invalid_request_error","code":"invalid_encrypted_content","message":"The encrypted content could not be verified"}}}`,
 	)
 
 	require.NotNil(t, apiErr)
@@ -603,6 +613,9 @@ func TestOaiResponsesStreamHandlerDoesNotReplayEncryptedReasoningFailureWithUsag
 	assert.Equal(t, 11, usage.PromptTokens)
 	assert.Equal(t, 3, usage.CompletionTokens)
 	assert.Equal(t, 14, usage.TotalTokens)
+	assert.Equal(t, 4, usage.PromptTokensDetails.CachedTokens)
+	assert.Contains(t, recorder.Body.String(), `"cached_tokens":2`)
+	assert.NotContains(t, recorder.Body.String(), `"cached_tokens":4`)
 }
 
 func TestOaiResponsesStreamHandlerLeavesNonCodexTerminalFailureUnchanged(t *testing.T) {
@@ -686,14 +699,20 @@ func TestOaiResponsesHandlersKeepCacheWriteTTLSplit(t *testing.T) {
 		{"compaction", "application/json", `{"id":"cmp_1","object":"response.compaction","output":[],` + usage + `}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
 			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+			factor := 0.5
 			info := &relaycommon.RelayInfo{
 				RelayFormat:     types.RelayFormatOpenAIResponses,
 				OriginModelName: "gpt-6-astra",
 				IsStream:        tt.name == "stream",
 				DisablePing:     true,
-				ChannelMeta:     &relaycommon.ChannelMeta{ChannelType: constant.ChannelTypeOpenAI, UpstreamModelName: "gpt-6-astra"},
+				ChannelMeta: &relaycommon.ChannelMeta{
+					ChannelType:       constant.ChannelTypeOpenAI,
+					UpstreamModelName: "gpt-6-astra",
+					ChannelSetting:    dto.ChannelSettings{CacheTokenFactor: &factor},
+				},
 			}
 			resp := &http.Response{
 				StatusCode: http.StatusOK,
@@ -708,7 +727,7 @@ func TestOaiResponsesHandlersKeepCacheWriteTTLSplit(t *testing.T) {
 			case "stream":
 				usage, apiErr = OaiResponsesStreamHandler(c, info, resp)
 			default:
-				usage, apiErr = OaiResponsesCompactionHandler(c, resp)
+				usage, apiErr = OaiResponsesCompactionHandler(c, info, resp)
 			}
 			require.Nil(t, apiErr)
 			require.NotNil(t, usage)
@@ -716,6 +735,9 @@ func TestOaiResponsesHandlersKeepCacheWriteTTLSplit(t *testing.T) {
 			assert.Equal(t, 4000, usage.PromptTokensDetails.CachedTokens)
 			assert.Equal(t, 7000, usage.PromptTokensDetails.CacheCreationTokensTotal())
 			assert.Equal(t, 4000, usage.PromptTokensDetails.CacheWrite12hTokens())
+			assert.Contains(t, recorder.Body.String(), `"cached_tokens":2000`)
+			assert.NotContains(t, recorder.Body.String(), `"cached_tokens":4000`)
+			assert.Contains(t, recorder.Body.String(), `"cache_write_tokens":7000`)
 		})
 	}
 }

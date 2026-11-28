@@ -48,10 +48,31 @@ const defaults = {
   GroupSpecialUsableGroup: '{}',
 }
 
+const groupCacheTokenFactorSchema = z.string().refine((value) => {
+  try {
+    const parsed = JSON.parse(value) as unknown
+    return (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      !Array.isArray(parsed) &&
+      Object.entries(parsed).every(
+        ([group, factor]) =>
+          group.trim().length > 0 &&
+          typeof factor === 'number' &&
+          Number.isFinite(factor) &&
+          factor >= 0 &&
+          factor <= 1
+      )
+    )
+  } catch {
+    return false
+  }
+}, 'Expected a JSON object mapping groups to factors between 0 and 1')
+
 const schema = z.object({
   GroupRatio: z.string(),
   GroupModelRatio: createGroupModelRatioSchema((key) => key),
-  GroupCacheTokenFactor: z.string(),
+  GroupCacheTokenFactor: groupCacheTokenFactorSchema,
   TopupGroupRatio: z.string(),
   UserUsableGroups: z.string(),
   GroupGroupRatio: z.string(),
@@ -81,6 +102,18 @@ function Fixture(props: {
       />
     </SettingsPageProvider>
   )
+}
+
+function getPricingGroupRow(name: string) {
+  const pricingTable = screen.getByRole('table', { name: 'Pricing groups' })
+  const nameInput = within(pricingTable)
+    .getAllByRole<HTMLInputElement>('textbox', { name: 'Group name' })
+    .find((input) => input.value === name)
+  if (!nameInput) throw new Error(`Pricing group ${name} was not found`)
+
+  const row = nameInput.closest('tr')
+  if (!row) throw new Error(`Pricing group ${name} has no table row`)
+  return { nameInput, row }
 }
 
 describe('group settings workspace', () => {
@@ -313,6 +346,64 @@ describe('group settings workspace', () => {
     expect(JSON.parse(onSave.mock.calls[0][0].GroupCacheTokenFactor)).toEqual({
       default: 0.75,
     })
+  })
+
+  it('shows invalid cache factors in the visual editor', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async (_values: typeof defaults) => {})
+    render(<Fixture onSave={onSave} />)
+
+    const vipFactor = screen.getByRole('spinbutton', {
+      name: 'Cache token factor for vip',
+    })
+    await user.clear(vipFactor)
+    await user.type(vipFactor, '1.5')
+    expect(vipFactor).toHaveAttribute('aria-invalid', 'true')
+
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
+
+    expect(onSave).not.toHaveBeenCalled()
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Expected a JSON object mapping groups to factors between 0 and 1'
+    )
+  })
+
+  it('moves a cache factor when its pricing group is renamed', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async (_values: typeof defaults) => {})
+    render(<Fixture onSave={onSave} />)
+
+    const { nameInput } = getPricingGroupRow('vip')
+    fireEvent.change(nameInput, { target: { value: 'premium' } })
+
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+
+    expect(JSON.parse(onSave.mock.calls[0][0].GroupCacheTokenFactor)).toEqual({
+      premium: 0.9,
+    })
+  })
+
+  it('removes a cache factor when its pricing group is deleted', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async (_values: typeof defaults) => {})
+    render(<Fixture onSave={onSave} />)
+
+    const { row } = getPricingGroupRow('vip')
+    await user.click(within(row).getByRole('button', { name: 'Delete' }))
+
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+
+    expect(JSON.parse(onSave.mock.calls[0][0].GroupCacheTokenFactor)).toEqual(
+      {}
+    )
   })
 
   it('keeps unfinished visibility rules while switching sections and supports keyboard tabs', async () => {

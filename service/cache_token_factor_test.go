@@ -1,11 +1,20 @@
 package service
 
 import (
+	"net/http/httptest"
 	"testing"
 
+	"github.com/MoeForge/moego/ojson"
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/relaykit/relayconvert"
+	relaytypes "github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	hosttypes "github.com/QuantumNous/new-api/types"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -174,6 +183,252 @@ func TestClientUsageAdjustmentsPreserveRawUsageAndAreIdempotent(t *testing.T) {
 		assert.Equal(t, 300, adjusted.BillingUsage.GeminiUsageMetadata.CachedContentTokenCount)
 		assert.Equal(t, 600, raw.CachedContentTokenCount)
 	})
+}
+
+func TestAdjustUsageDataForClientPreservesProviderExtensions(t *testing.T) {
+	factor := 0.5
+	info := &relaycommon.RelayInfo{
+		ChannelMeta: &relaycommon.ChannelMeta{
+			ChannelSetting: dto.ChannelSettings{CacheTokenFactor: &factor},
+		},
+	}
+
+	t.Run("OpenAI", func(t *testing.T) {
+		data := []byte(`{"usage":{"prompt_tokens":1000,"completion_tokens":10,"total_tokens":1010,"prompt_tokens_details":{"cached_tokens":600,"cached_tokens_details":{"text_tokens":400,"image_tokens":200}},"cost":0.42,"prompt_cache_hit_tokens":600,"prompt_cache_miss_tokens":400}}`)
+		var payload struct {
+			Usage dto.Usage `json:"usage"`
+		}
+		require.NoError(t, common.Unmarshal(data, &payload))
+
+		adjusted, err := AdjustOpenAIUsageDataForClient(info, data, "usage", &payload.Usage)
+		require.NoError(t, err)
+		assert.Equal(t, int64(300), ojson.GetBytes(adjusted, "usage.prompt_tokens_details.cached_tokens").Int())
+		assert.Equal(t, int64(200), ojson.GetBytes(adjusted, "usage.prompt_tokens_details.cached_tokens_details.text_tokens").Int())
+		assert.Equal(t, int64(100), ojson.GetBytes(adjusted, "usage.prompt_tokens_details.cached_tokens_details.image_tokens").Int())
+		assert.Equal(t, "0.42", ojson.GetBytes(adjusted, "usage.cost").Raw)
+		assert.Equal(t, int64(300), ojson.GetBytes(adjusted, "usage.prompt_cache_hit_tokens").Int())
+		assert.Equal(t, int64(700), ojson.GetBytes(adjusted, "usage.prompt_cache_miss_tokens").Int())
+		assert.False(t, ojson.GetBytes(adjusted, "usage.input_tokens").Exists())
+	})
+
+	t.Run("OpenAI compatible cache fields", func(t *testing.T) {
+		data := []byte(`{"usage":{"prompt_tokens":1000,"completion_tokens":10,"total_tokens":1010,"cached_tokens":600,"vendor":"kept"},"choices":[{"usage":{"cached_tokens":600}}],"timings":{"cache_n":600}}`)
+		usage := &dto.Usage{
+			PromptTokens:        1000,
+			PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 600},
+		}
+
+		adjusted, err := AdjustOpenAIUsageDataForClient(info, data, "usage", usage)
+		require.NoError(t, err)
+		assert.Equal(t, int64(300), ojson.GetBytes(adjusted, "usage.cached_tokens").Int())
+		assert.Equal(t, int64(300), ojson.GetBytes(adjusted, "choices.0.usage.cached_tokens").Int())
+		assert.Equal(t, int64(300), ojson.GetBytes(adjusted, "timings.cache_n").Int())
+		assert.Equal(t, "kept", ojson.GetBytes(adjusted, "usage.vendor").Str)
+	})
+
+	t.Run("Claude", func(t *testing.T) {
+		data := []byte(`{"usage":{"input_tokens":20,"cache_read_input_tokens":300,"output_tokens":5,"provider_tier":"priority"}}`)
+		var payload struct {
+			Usage dto.ClaudeUsage `json:"usage"`
+		}
+		require.NoError(t, common.Unmarshal(data, &payload))
+
+		adjusted, err := AdjustClaudeUsageDataForClient(info, data, "usage", &payload.Usage)
+		require.NoError(t, err)
+		assert.Equal(t, int64(170), ojson.GetBytes(adjusted, "usage.input_tokens").Int())
+		assert.Equal(t, int64(150), ojson.GetBytes(adjusted, "usage.cache_read_input_tokens").Int())
+		assert.Equal(t, "priority", ojson.GetBytes(adjusted, "usage.provider_tier").Str)
+	})
+
+	t.Run("Gemini", func(t *testing.T) {
+		data := []byte(`{"usageMetadata":{"promptTokenCount":1000,"cachedContentTokenCount":600,"trafficType":"ON_DEMAND"}}`)
+		var payload struct {
+			Usage dto.GeminiUsageMetadata `json:"usageMetadata"`
+		}
+		require.NoError(t, common.Unmarshal(data, &payload))
+
+		adjusted, err := AdjustGeminiUsageDataForClient(info, data, "usageMetadata", &payload.Usage)
+		require.NoError(t, err)
+		assert.Equal(t, int64(300), ojson.GetBytes(adjusted, "usageMetadata.cachedContentTokenCount").Int())
+		assert.Equal(t, "ON_DEMAND", ojson.GetBytes(adjusted, "usageMetadata.trafficType").Str)
+	})
+}
+
+func TestAdjustCacheTokensForOpenAIClientSkipsAudioAccounting(t *testing.T) {
+	factor := 0.5
+	info := &relaycommon.RelayInfo{
+		RelayMode:       relayconstant.RelayModeResponses,
+		OriginModelName: "gpt-4o-audio-preview",
+		ChannelMeta: &relaycommon.ChannelMeta{
+			ChannelSetting: dto.ChannelSettings{CacheTokenFactor: &factor},
+		},
+	}
+	usage := &dto.Usage{PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 600}}
+
+	adjusted, changed := AdjustCacheTokensForOpenAIClient(info, usage)
+
+	assert.False(t, changed)
+	assert.Same(t, usage, adjusted)
+}
+
+func TestApplyCacheTokenBillingFactorSkipsAudioAccountingFallback(t *testing.T) {
+	factor := 0.5
+	info := &relaycommon.RelayInfo{
+		RelayMode: relayconstant.RelayModeAudioTranscription,
+		ChannelMeta: &relaycommon.ChannelMeta{
+			ChannelSetting: dto.ChannelSettings{CacheTokenFactor: &factor},
+		},
+	}
+	usage := &dto.Usage{PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 600}}
+
+	adjusted, adjustment := applyCacheTokenBillingFactor(info, usage)
+
+	assert.Same(t, usage, adjusted)
+	assert.Nil(t, adjustment)
+}
+
+func TestCacheTokenFactorKeepsOpenRouterClaudePromptSemantics(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setCacheTokenFactorsForTest(t, `{"vip":0.5}`)
+
+	tests := []struct {
+		name          string
+		usage         *dto.Usage
+		wantPrompt    int
+		wantCacheRead int
+	}{
+		{
+			name: "legacy OpenRouter Claude total prompt",
+			usage: &dto.Usage{
+				PromptTokens:        2604,
+				CompletionTokens:    383,
+				TotalTokens:         2987,
+				PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 2432},
+			},
+			wantPrompt:    1388,
+			wantCacheRead: 1216,
+		},
+		{
+			name: "canonical Anthropic separate prompt",
+			usage: &dto.Usage{
+				PromptTokens:        172,
+				CompletionTokens:    383,
+				TotalTokens:         555,
+				UsageSemantic:       dto.BillingUsageSemanticAnthropic,
+				UsageSource:         dto.BillingUsageSourceClaudeMessages,
+				PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 2432},
+			},
+			wantPrompt:    1388,
+			wantCacheRead: 1216,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			info := &relaycommon.RelayInfo{
+				UsingGroup:              "vip",
+				FinalRequestRelayFormat: relaytypes.RelayFormatClaude,
+				OriginModelName:         "anthropic/claude-test",
+				ChannelMeta:             &relaycommon.ChannelMeta{ChannelType: constant.ChannelTypeOpenRouter},
+				PriceData: hosttypes.PriceData{
+					ModelRatio:         1,
+					CompletionRatio:    1,
+					CacheRatio:         0.1,
+					CacheCreationRatio: 1,
+					GroupRatioInfo:     hosttypes.GroupRatioInfo{GroupRatio: 1},
+				},
+			}
+
+			adjusted, adjustment := applyCacheTokenBillingFactor(info, test.usage)
+			require.NotNil(t, adjustment)
+			summary := calculateTextQuotaSummary(ctx, info, adjusted)
+
+			assert.Equal(t, test.wantPrompt, summary.PromptTokens)
+			assert.Equal(t, test.wantCacheRead, summary.CacheTokens)
+			assert.Equal(t, 1893, summary.Quota)
+		})
+	}
+}
+
+func TestCacheTokenFactorPreservesOpenRouterInferredCacheCreation(t *testing.T) {
+	setCacheTokenFactorsForTest(t, `{"vip":0.5}`)
+
+	var modelName string
+	var modelRatio float64
+	for candidate, ratio := range ratio_setting.GetDefaultModelRatioMap() {
+		if ratio > 0 {
+			modelName = candidate
+			modelRatio = ratio
+			break
+		}
+	}
+	require.NotEmpty(t, modelName)
+
+	priceData := hosttypes.PriceData{
+		ModelRatio:         modelRatio,
+		CompletionRatio:    1,
+		CacheRatio:         0.1,
+		CacheCreationRatio: 1.25,
+		GroupRatioInfo:     hosttypes.GroupRatioInfo{GroupRatio: 1},
+	}
+	const promptTokens = 1000
+	const cacheReadTokens = 600
+	const completionTokens = 100
+	const cacheCreationTokens = 100
+	basePrice := modelRatio / common.QuotaPerUnit
+	usage := &dto.Usage{
+		PromptTokens:     promptTokens,
+		CompletionTokens: completionTokens,
+		TotalTokens:      promptTokens + completionTokens,
+		Cost: promptTokens*basePrice -
+			cacheReadTokens*(basePrice-basePrice*priceData.CacheRatio) +
+			completionTokens*basePrice*priceData.CompletionRatio +
+			cacheCreationTokens*(basePrice*priceData.CacheCreationRatio-basePrice),
+		PromptTokensDetails: dto.InputTokenDetails{CachedTokens: cacheReadTokens},
+	}
+	require.Equal(t, cacheCreationTokens, CalcOpenRouterCacheCreateTokens(*usage, priceData))
+
+	info := &relaycommon.RelayInfo{
+		UsingGroup:              "vip",
+		FinalRequestRelayFormat: relaytypes.RelayFormatClaude,
+		OriginModelName:         modelName,
+		ChannelMeta:             &relaycommon.ChannelMeta{ChannelType: constant.ChannelTypeOpenRouter},
+		PriceData:               priceData,
+	}
+	adjusted, adjustment := applyCacheTokenBillingFactor(info, usage)
+
+	require.NotNil(t, adjustment)
+	assert.Equal(t, cacheCreationTokens, adjusted.PromptTokensDetails.CacheCreationTokensTotal())
+	assert.Zero(t, usage.PromptTokensDetails.CacheCreationTokensTotal())
+}
+
+func TestAdjustCacheTokensForClientResponseHandlesResponsesConversionEvents(t *testing.T) {
+	factor := 0.5
+	info := &relaycommon.RelayInfo{
+		ChannelMeta: &relaycommon.ChannelMeta{
+			ChannelSetting: dto.ChannelSettings{CacheTokenFactor: &factor},
+		},
+	}
+	event := relayconvert.ChatToResponsesStreamEvent{
+		Type: "response.completed",
+		Payload: dto.ResponsesStreamResponse{
+			Type: "response.completed",
+			Response: &dto.OpenAIResponsesResponse{
+				Usage: &dto.Usage{
+					InputTokens:        1000,
+					InputTokensDetails: &dto.InputTokenDetails{CachedTokens: 600},
+				},
+			},
+		},
+	}
+
+	adjusted := AdjustCacheTokensForClientResponse(info, event).(relayconvert.ChatToResponsesStreamEvent)
+	require.NotNil(t, adjusted.Payload.Response)
+	require.NotNil(t, adjusted.Payload.Response.Usage)
+	require.NotNil(t, adjusted.Payload.Response.Usage.InputTokensDetails)
+	assert.Equal(t, 300, adjusted.Payload.Response.Usage.InputTokensDetails.CachedTokens)
+	assert.Equal(t, 600, event.Payload.Response.Usage.InputTokensDetails.CachedTokens)
 }
 
 func TestApplyCacheTokenBillingFactorUsesDefaults(t *testing.T) {

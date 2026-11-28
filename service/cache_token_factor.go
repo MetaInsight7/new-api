@@ -1,9 +1,18 @@
 package service
 
 import (
+	"fmt"
+	"math"
+	"strings"
+
+	"github.com/MoeForge/moego/ojson"
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/relaykit/relayconvert"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/shopspring/decimal"
 )
@@ -80,6 +89,9 @@ func CacheTokenAdjustmentEnabled(relayInfo *relaycommon.RelayInfo) bool {
 }
 
 func AdjustCacheTokensForOpenAIClient(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) (*dto.Usage, bool) {
+	if openAIUsageUsesUnadjustedAudioAccounting(relayInfo, usage) {
+		return usage, false
+	}
 	policy := resolveCacheTokenPolicy(relayInfo)
 	if usage == nil || usage.CacheTokenFactorApplied || policy.isIdentity() {
 		return usage, false
@@ -142,6 +154,79 @@ func AdjustCacheTokensForGeminiClient(relayInfo *relaycommon.RelayInfo, usage *d
 	adjusted.BillingUsage = adjustedBillingUsage
 	adjusted.CacheTokenFactorApplied = true
 	return adjusted, true
+}
+
+func AdjustOpenAIUsageDataForClient(relayInfo *relaycommon.RelayInfo, data []byte, usagePath string, usage *dto.Usage) ([]byte, error) {
+	adjusted, changed := AdjustCacheTokensForOpenAIClient(relayInfo, usage)
+	if !changed {
+		return data, nil
+	}
+
+	patches := []jsonIntPatch{
+		{path: usageJSONPath(usagePath, "prompt_tokens_details.cached_tokens"), value: adjusted.PromptTokensDetails.CachedTokens},
+		{path: usageJSONPath(usagePath, "input_tokens_details.cached_tokens"), value: inputCachedTokens(adjusted.InputTokensDetails)},
+		{path: usageJSONPath(usagePath, "prompt_cache_hit_tokens"), value: adjusted.PromptCacheHitTokens},
+	}
+	adjustedCacheTokens := primaryOpenAICacheRead(adjusted)
+	patches = append(patches,
+		jsonIntPatch{path: usageJSONPath(usagePath, "cached_tokens"), value: adjustedCacheTokens},
+		jsonIntPatch{path: "timings.cache_n", value: adjustedCacheTokens},
+	)
+	for index := range ojson.GetBytes(data, "choices").Array() {
+		patches = append(patches, jsonIntPatch{
+			path:  fmt.Sprintf("choices.%d.usage.cached_tokens", index),
+			value: adjustedCacheTokens,
+		})
+	}
+	cacheMissPath := usageJSONPath(usagePath, "prompt_cache_miss_tokens")
+	cacheMiss := ojson.GetBytes(data, cacheMissPath)
+	cacheReadReduction := primaryOpenAICacheRead(usage) - adjustedCacheTokens
+	if usage.PromptCacheHitTokens > 0 {
+		cacheReadReduction = usage.PromptCacheHitTokens - adjusted.PromptCacheHitTokens
+	}
+	cacheMissTokens := cacheMiss.Int()
+	if cacheMiss.Type == ojson.Number && cacheReadReduction > 0 && cacheMissTokens >= 0 && cacheMissTokens <= math.MaxInt64-int64(cacheReadReduction) {
+		var err error
+		data, err = ojson.SetBytes(data, cacheMissPath, cacheMissTokens+int64(cacheReadReduction))
+		if err != nil {
+			return nil, err
+		}
+	}
+	patches = append(patches, cachedTokenDetailPatches(usageJSONPath(usagePath, "prompt_tokens_details.cached_tokens_details"), adjusted.PromptTokensDetails.CachedTokensDetails)...)
+	if adjusted.InputTokensDetails != nil {
+		patches = append(patches, cachedTokenDetailPatches(usageJSONPath(usagePath, "input_tokens_details.cached_tokens_details"), adjusted.InputTokensDetails.CachedTokensDetails)...)
+	}
+	return applyExistingJSONIntPatches(data, patches)
+}
+
+func AdjustClaudeUsageDataForClient(relayInfo *relaycommon.RelayInfo, data []byte, usagePath string, usage *dto.ClaudeUsage) ([]byte, error) {
+	adjusted, changed := AdjustCacheTokensForClaudeClient(relayInfo, usage)
+	if !changed {
+		return data, nil
+	}
+
+	cacheReadPath := usageJSONPath(usagePath, "cache_read_input_tokens")
+	if !ojson.GetBytes(data, cacheReadPath).Exists() {
+		return data, nil
+	}
+	patched, err := ojson.SetBytes(data, cacheReadPath, adjusted.CacheReadInputTokens)
+	if err != nil {
+		return nil, err
+	}
+	return ojson.SetBytes(patched, usageJSONPath(usagePath, "input_tokens"), adjusted.InputTokens)
+}
+
+func AdjustGeminiUsageDataForClient(relayInfo *relaycommon.RelayInfo, data []byte, usagePath string, usage *dto.GeminiUsageMetadata) ([]byte, error) {
+	adjusted, changed := AdjustCacheTokensForGeminiClient(relayInfo, usage)
+	if !changed {
+		return data, nil
+	}
+
+	path := usageJSONPath(usagePath, "cachedContentTokenCount")
+	if !ojson.GetBytes(data, path).Exists() {
+		return data, nil
+	}
+	return ojson.SetBytes(data, path, adjusted.CachedContentTokenCount)
 }
 
 func AdjustCacheTokensForClientResponse(relayInfo *relaycommon.RelayInfo, value any) any {
@@ -246,9 +331,41 @@ func AdjustCacheTokensForClientResponse(relayInfo *relaycommon.RelayInfo, value 
 			response.UsageMetadata = *usage
 		}
 		return response
+	case relayconvert.ChatToResponsesStreamEvent:
+		response.Payload = adjustResponsesStreamResponseForClient(relayInfo, response.Payload)
+		return response
+	case *relayconvert.ChatToResponsesStreamEvent:
+		if response == nil {
+			return value
+		}
+		clone := *response
+		clone.Payload = adjustResponsesStreamResponseForClient(relayInfo, response.Payload)
+		return &clone
+	case dto.ResponsesStreamResponse:
+		return adjustResponsesStreamResponseForClient(relayInfo, response)
+	case *dto.ResponsesStreamResponse:
+		if response == nil {
+			return value
+		}
+		adjusted := adjustResponsesStreamResponseForClient(relayInfo, *response)
+		return &adjusted
 	default:
 		return value
 	}
+}
+
+func adjustResponsesStreamResponseForClient(relayInfo *relaycommon.RelayInfo, response dto.ResponsesStreamResponse) dto.ResponsesStreamResponse {
+	if response.Response == nil || response.Response.Usage == nil {
+		return response
+	}
+	usage, changed := AdjustCacheTokensForOpenAIClient(relayInfo, response.Response.Usage)
+	if !changed {
+		return response
+	}
+	responseClone := *response.Response
+	responseClone.Usage = usage
+	response.Response = &responseClone
+	return response
 }
 
 func adjustClaudeResponse(relayInfo *relaycommon.RelayInfo, response *dto.ClaudeResponse) (*dto.ClaudeResponse, bool) {
@@ -316,6 +433,9 @@ func adjustBillingUsage(policy cacheTokenPolicy, usage *dto.BillingUsage) (*dto.
 }
 
 func applyCacheTokenBillingFactor(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) (*dto.Usage, *cacheTokenAdjustment) {
+	if openAIUsageUsesUnadjustedAudioAccounting(relayInfo, usage) {
+		return usage, nil
+	}
 	policy := resolveCacheTokenPolicy(relayInfo)
 	if usage == nil || usage.CacheTokenFactorApplied || policy.isIdentity() || !hasOpenAICacheRead(usage) {
 		return usage, nil
@@ -325,10 +445,12 @@ func applyCacheTokenBillingFactor(relayInfo *relaycommon.RelayInfo, usage *dto.U
 	reportedTokens := primaryOpenAICacheRead(usage)
 	scaleOpenAICacheRead(adjusted, policy.factor)
 	billedTokens := primaryOpenAICacheRead(adjusted)
-	if usageSemanticFromUsage(relayInfo, usage) == dto.BillingUsageSemanticAnthropic {
+	if usageSemanticFromUsage(relayInfo, usage) == dto.BillingUsageSemanticAnthropic &&
+		!isLegacyOpenRouterClaudeBilling(relayInfo, usage) {
 		adjusted.PromptTokens += reportedTokens - billedTokens
 		adjusted.TotalTokens = adjusted.PromptTokens + adjusted.CompletionTokens
 	}
+	preserveOpenRouterInferredCacheCreation(relayInfo, usage, adjusted)
 	adjusted.CacheTokenFactorApplied = true
 
 	return adjusted, &cacheTokenAdjustment{
@@ -339,6 +461,47 @@ func applyCacheTokenBillingFactor(relayInfo *relaycommon.RelayInfo, usage *dto.U
 		ChannelFactor:   policy.channelFactor,
 		EffectiveFactor: policy.factor.InexactFloat64(),
 	}
+}
+
+func openAIUsageUsesUnadjustedAudioAccounting(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) bool {
+	if relayInfo == nil || usage == nil {
+		return false
+	}
+	switch relayInfo.RelayMode {
+	case relayconstant.RelayModeRealtime,
+		relayconstant.RelayModeAudioSpeech,
+		relayconstant.RelayModeAudioTranscription,
+		relayconstant.RelayModeAudioTranslation:
+		return true
+	case relayconstant.RelayModeResponses:
+		return strings.HasPrefix(relayInfo.OriginModelName, "gpt-4o-audio")
+	}
+	hasAudioTokens := usage.PromptTokensDetails.AudioTokens > 0 || usage.CompletionTokenDetails.AudioTokens > 0
+	return hasAudioTokens && (ratio_setting.ContainsAudioRatio(relayInfo.OriginModelName) ||
+		ratio_setting.ContainsAudioCompletionRatio(relayInfo.OriginModelName))
+}
+
+func preserveOpenRouterInferredCacheCreation(relayInfo *relaycommon.RelayInfo, rawUsage, adjustedUsage *dto.Usage) {
+	if !isLegacyOpenRouterClaudeBilling(relayInfo, rawUsage) || rawUsage == nil || adjustedUsage == nil ||
+		rawUsage.PromptTokensDetails.CacheCreationTokensTotal() != 0 ||
+		relayInfo.PriceData.CacheCreationRatio == 1 || rawUsage.Cost == 0 || relayInfo.PriceData.UsePrice ||
+		hasCustomModelRatio(relayInfo.GetBillingModelName(), relayInfo.PriceData.ModelRatio) {
+		return
+	}
+
+	cacheCreationTokens := CalcOpenRouterCacheCreateTokens(*rawUsage, relayInfo.PriceData)
+	ordinaryPromptTokens := rawUsage.PromptTokens - rawUsage.PromptTokensDetails.CachedTokens
+	if cacheCreationTokens < 0 || ordinaryPromptTokens < cacheCreationTokens {
+		return
+	}
+	adjustedUsage.PromptTokensDetails.CachedCreationTokens = cacheCreationTokens
+}
+
+func isLegacyOpenRouterClaudeBilling(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) bool {
+	return relayInfo != nil && relayInfo.ChannelMeta != nil && usage != nil &&
+		relayInfo.ChannelType == constant.ChannelTypeOpenRouter &&
+		usage.UsageSemantic == "" && usage.UsageSource == "" &&
+		usageSemanticFromUsage(relayInfo, usage) == dto.BillingUsageSemanticAnthropic
 }
 
 func cloneUsage(usage *dto.Usage) *dto.Usage {
@@ -450,7 +613,60 @@ func scaleCacheTokenCount(tokens int, factor decimal.Decimal) int {
 	if tokens <= 0 {
 		return tokens
 	}
-	return int(decimal.NewFromInt(int64(tokens)).Mul(factor).Floor().IntPart())
+	return common.QuotaFromDecimal(decimal.NewFromInt(int64(tokens)).Mul(factor).Floor())
+}
+
+type jsonIntPatch struct {
+	path  string
+	value int
+}
+
+func usageJSONPath(prefix, field string) string {
+	if prefix == "" {
+		return field
+	}
+	return prefix + "." + field
+}
+
+func inputCachedTokens(details *dto.InputTokenDetails) int {
+	if details == nil {
+		return 0
+	}
+	return details.CachedTokens
+}
+
+func cachedTokenDetailPatches(prefix string, details *dto.CachedTokenDetails) []jsonIntPatch {
+	if details == nil {
+		return nil
+	}
+	patches := make([]jsonIntPatch, 0, 3)
+	for _, entry := range []struct {
+		name  string
+		value *int
+	}{
+		{name: "text_tokens", value: details.TextTokens},
+		{name: "image_tokens", value: details.ImageTokens},
+		{name: "audio_tokens", value: details.AudioTokens},
+	} {
+		if entry.value != nil {
+			patches = append(patches, jsonIntPatch{path: usageJSONPath(prefix, entry.name), value: *entry.value})
+		}
+	}
+	return patches
+}
+
+func applyExistingJSONIntPatches(data []byte, patches []jsonIntPatch) ([]byte, error) {
+	var err error
+	for _, patch := range patches {
+		if !ojson.GetBytes(data, patch.path).Exists() {
+			continue
+		}
+		data, err = ojson.SetBytes(data, patch.path, patch.value)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return data, nil
 }
 
 func appendCacheTokenAdjustmentForLog(other *model.LogOther, adjustment *cacheTokenAdjustment) {

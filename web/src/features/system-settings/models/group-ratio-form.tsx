@@ -170,6 +170,9 @@ export const GroupRatioForm = memo(function GroupRatioForm({
                 setEditMode('visual')
                 setSection('auto')
                 requestAnimationFrame(() => form.setFocus('MaxTokenAutoGroups'))
+              } else if (errors.GroupCacheTokenFactor) {
+                setEditMode('visual')
+                setSection('pricing')
               }
             })}
             disabled={isSaving || (editMode === 'visual' && !modelRatiosValid)}
@@ -183,6 +186,11 @@ export const GroupRatioForm = memo(function GroupRatioForm({
             onSectionChange={setSection}
             groupRatio={values.GroupRatio ?? ''}
             groupCacheTokenFactor={values.GroupCacheTokenFactor ?? ''}
+            groupCacheTokenFactorError={
+              form.formState.errors.GroupCacheTokenFactor?.message
+                ? String(form.formState.errors.GroupCacheTokenFactor.message)
+                : undefined
+            }
             groupModelRatioEditor={
               <GroupModelRatioEditor
                 value={values.GroupModelRatio ?? ''}

@@ -2649,6 +2649,9 @@ export function ChannelMutateDrawer({
                 <FormDescription>
                   {t(
                     'Scales cache-read tokens for billing, logs, and returned usage. Cache writes are unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.'
+                  )}{' '}
+                  {t(
+                    'Realtime WebSocket and audio accounting are not adjusted.'
                   )}
                 </FormDescription>
                 <FormMessage />

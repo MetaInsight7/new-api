@@ -504,16 +504,7 @@ func adjustGeminiResponseDataForClient(info *relaycommon.RelayInfo, response *dt
 	if response == nil {
 		return data, nil
 	}
-	metadata := response.GetUsageMetadata()
-	adjustedMetadata, changed := service.AdjustCacheTokensForGeminiClient(info, metadata)
-	if !changed {
-		return data, nil
-	}
-	usageJSON, err := common.Marshal(adjustedMetadata)
-	if err != nil {
-		return nil, err
-	}
-	return ojson.SetRawBytes(data, "usageMetadata", usageJSON)
+	return service.AdjustGeminiUsageDataForClient(info, data, "usageMetadata", response.GetUsageMetadata())
 }
 
 func GeminiEmbeddingHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {

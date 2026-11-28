@@ -104,6 +104,7 @@ type GroupRatioVisualEditorProps = {
   autoGroups: string
   maxTokenAutoGroupsField: ReactNode
   groupSpecialUsableGroup: string
+  groupCacheTokenFactorError?: string
   onChange: (field: string, value: string) => void
 }
 
@@ -114,6 +115,7 @@ type GroupPricingRow = {
   topupRatio: string
   selectable: boolean
   description: string
+  cacheTokenFactor: string
 }
 
 type RegistryEntry = {
@@ -161,11 +163,13 @@ function parseNestedRatioMap(
 function buildGroupPricingRows(
   groupRatio: string,
   userUsableGroups: string,
-  topupGroupRatio: string
+  topupGroupRatio: string,
+  groupCacheTokenFactor: string
 ): GroupPricingRow[] {
   const ratioMap = parseRatioMap(groupRatio)
   const usableMap = parseUsableMap(userUsableGroups)
   const topupMap = parseRatioMap(topupGroupRatio)
+  const cacheTokenFactorMap = parseRatioMap(groupCacheTokenFactor)
   const names = new Set([
     ...Object.keys(ratioMap),
     ...Object.keys(usableMap),
@@ -179,6 +183,9 @@ function buildGroupPricingRows(
     topupRatio: Object.hasOwn(topupMap, name) ? String(topupMap[name]) : '',
     selectable: Object.hasOwn(usableMap, name),
     description: String(usableMap[name] ?? ''),
+    cacheTokenFactor: Object.hasOwn(cacheTokenFactorMap, name)
+      ? String(cacheTokenFactorMap[name])
+      : '',
   }))
 }
 
@@ -186,6 +193,7 @@ function serializeGroupPricingRows(rows: GroupPricingRow[]) {
   const groupRatio: Record<string, number> = {}
   const userUsableGroups: Record<string, string> = {}
   const topupGroupRatio: Record<string, number> = {}
+  const groupCacheTokenFactor: Record<string, number> = {}
 
   for (const row of rows) {
     const name = row.name.trim()
@@ -198,12 +206,17 @@ function serializeGroupPricingRows(rows: GroupPricingRow[]) {
     if (topup !== '' && Number.isFinite(Number(topup))) {
       topupGroupRatio[name] = Number(topup)
     }
+    const cacheTokenFactor = row.cacheTokenFactor.trim()
+    if (cacheTokenFactor !== '' && Number.isFinite(Number(cacheTokenFactor))) {
+      groupCacheTokenFactor[name] = Number(cacheTokenFactor)
+    }
   }
 
   return {
     GroupRatio: JSON.stringify(groupRatio, null, 2),
     UserUsableGroups: JSON.stringify(userUsableGroups, null, 2),
     TopupGroupRatio: JSON.stringify(topupGroupRatio, null, 2),
+    GroupCacheTokenFactor: JSON.stringify(groupCacheTokenFactor, null, 2),
   }
 }
 
@@ -213,18 +226,29 @@ function groupPricingSignature(rows: GroupPricingRow[]): string {
     groupRatio: parseRatioMap(serialized.GroupRatio),
     userUsableGroups: parseUsableMap(serialized.UserUsableGroups),
     topupGroupRatio: parseRatioMap(serialized.TopupGroupRatio),
+    groupCacheTokenFactor: parseRatioMap(serialized.GroupCacheTokenFactor),
   })
 }
 
 function sourceGroupPricingSignature(
   groupRatio: string,
   userUsableGroups: string,
-  topupGroupRatio: string
+  topupGroupRatio: string,
+  groupCacheTokenFactor: string
 ): string {
+  const names = new Set([
+    ...Object.keys(parseRatioMap(groupRatio)),
+    ...Object.keys(parseUsableMap(userUsableGroups)),
+    ...Object.keys(parseRatioMap(topupGroupRatio)),
+  ])
+  const cacheTokenFactors = parseRatioMap(groupCacheTokenFactor)
   return JSON.stringify({
     groupRatio: parseRatioMap(groupRatio),
     userUsableGroups: parseUsableMap(userUsableGroups),
     topupGroupRatio: parseRatioMap(topupGroupRatio),
+    groupCacheTokenFactor: Object.fromEntries(
+      Object.entries(cacheTokenFactors).filter(([name]) => names.has(name))
+    ),
   })
 }
 
@@ -281,6 +305,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
   autoGroups,
   maxTokenAutoGroupsField,
   groupSpecialUsableGroup,
+  groupCacheTokenFactorError,
   onChange,
 }: GroupRatioVisualEditorProps) {
   const { t, i18n } = useTranslation()
@@ -376,12 +401,14 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
           groupRatio={groupRatio}
           userUsableGroups={userUsableGroups}
           topupGroupRatio={topupGroupRatio}
+          groupCacheTokenFactor={groupCacheTokenFactor}
           onChange={onChange}
           onShowDetail={setDetailGroup}
         />
         <GroupCacheTokenFactorCard
           registry={registry}
           value={groupCacheTokenFactor}
+          error={groupCacheTokenFactorError}
           onChange={(value) => onChange('GroupCacheTokenFactor', value)}
         />
         {groupModelRatioEditor}
@@ -488,6 +515,7 @@ type GroupPricingTableProps = {
   groupRatio: string
   userUsableGroups: string
   topupGroupRatio: string
+  groupCacheTokenFactor: string
   onChange: (field: string, value: string) => void
   onShowDetail: (name: string) => void
 }
@@ -496,20 +524,27 @@ function GroupPricingTable({
   groupRatio,
   userUsableGroups,
   topupGroupRatio,
+  groupCacheTokenFactor,
   onChange,
   onShowDetail,
 }: GroupPricingTableProps) {
   const { t } = useTranslation()
   const [search, setSearch] = useState('')
   const [rows, setRows] = useState<GroupPricingRow[]>(() =>
-    buildGroupPricingRows(groupRatio, userUsableGroups, topupGroupRatio)
+    buildGroupPricingRows(
+      groupRatio,
+      userUsableGroups,
+      topupGroupRatio,
+      groupCacheTokenFactor
+    )
   )
 
   useEffect(() => {
     const incomingSignature = sourceGroupPricingSignature(
       groupRatio,
       userUsableGroups,
-      topupGroupRatio
+      topupGroupRatio,
+      groupCacheTokenFactor
     )
     setRows((currentRows) => {
       if (groupPricingSignature(currentRows) === incomingSignature) {
@@ -518,10 +553,11 @@ function GroupPricingTable({
       return buildGroupPricingRows(
         groupRatio,
         userUsableGroups,
-        topupGroupRatio
+        topupGroupRatio,
+        groupCacheTokenFactor
       )
     })
-  }, [groupRatio, userUsableGroups, topupGroupRatio])
+  }, [groupRatio, userUsableGroups, topupGroupRatio, groupCacheTokenFactor])
 
   const emitRows = useCallback(
     (nextRows: GroupPricingRow[]) => {
@@ -530,6 +566,7 @@ function GroupPricingTable({
       onChange('GroupRatio', serialized.GroupRatio)
       onChange('UserUsableGroups', serialized.UserUsableGroups)
       onChange('TopupGroupRatio', serialized.TopupGroupRatio)
+      onChange('GroupCacheTokenFactor', serialized.GroupCacheTokenFactor)
     },
     [onChange]
   )
@@ -564,6 +601,7 @@ function GroupPricingTable({
         topupRatio: '',
         selectable: true,
         description: '',
+        cacheTokenFactor: '',
       },
       ...rows,
     ])
@@ -823,14 +861,24 @@ function serializeGroupCacheTokenFactorRows(
   return JSON.stringify(factors, null, 2)
 }
 
+function isValidCacheTokenFactorInput(factor: string): boolean {
+  if (factor === '') return true
+  const value = Number(factor)
+  return Number.isFinite(value) && value >= 0 && value <= 1
+}
+
 function GroupCacheTokenFactorCard(props: {
   registry: RegistryEntry[]
   value: string
+  error?: string
   onChange: (value: string) => void
 }) {
   const { t } = useTranslation()
   const [rows, setRows] = useState<GroupCacheTokenFactorRow[]>(() =>
     buildGroupCacheTokenFactorRows(props.registry, props.value)
+  )
+  const hasInvalidFactor = rows.some(
+    (row) => !isValidCacheTokenFactorInput(row.factor)
   )
 
   useEffect(() => {
@@ -867,7 +915,8 @@ function GroupCacheTokenFactorCard(props: {
         <CardDescription>
           {t(
             'Scale cache-read tokens from 0 to 1 for billing, logs, and returned usage. A channel custom value overrides its group. Cache writes stay unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.'
-          )}
+          )}{' '}
+          {t('Realtime WebSocket and audio accounting are not adjusted.')}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -907,6 +956,7 @@ function GroupCacheTokenFactorCard(props: {
                     aria-label={t('Cache token factor for {{group}}', {
                       group: row.name,
                     })}
+                    aria-invalid={!isValidCacheTokenFactorInput(row.factor)}
                     onChange={(event) =>
                       updateFactor(row.name, event.target.value)
                     }
@@ -927,6 +977,14 @@ function GroupCacheTokenFactorCard(props: {
               },
             ]}
           />
+        )}
+        {(props.error || hasInvalidFactor) && (
+          <p className='text-destructive mt-3 text-sm' role='alert'>
+            {t(
+              props.error ??
+                'Expected a JSON object mapping groups to factors between 0 and 1'
+            )}
+          </p>
         )}
       </CardContent>
     </Card>

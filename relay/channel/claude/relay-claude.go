@@ -18,7 +18,6 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/model_setting"
 
-	"github.com/MoeForge/moego/ojson"
 	"github.com/gin-gonic/gin"
 )
 
@@ -121,7 +120,8 @@ func HandleStreamResponseData(c *gin.Context, info *relaycommon.RelayInfo, claud
 			// 确保 message_delta 的 usage 包含完整的 input_tokens 和 cache 相关字段
 			// 解决 AWS Bedrock 等上游返回的 message_delta 缺少这些字段的问题
 			if !shouldSkipClaudeMessageDeltaUsagePatch(info) {
-				data = patchClaudeMessageDeltaUsageData(data, buildMessageDeltaPatchUsage(&claudeResponse, claudeInfo))
+				claudeResponse.Usage = buildMessageDeltaPatchUsage(&claudeResponse, claudeInfo)
+				data = patchClaudeMessageDeltaUsageData(data, claudeResponse.Usage)
 			}
 		}
 		countClaudeStreamBillableTools(info, &claudeResponse)
@@ -180,29 +180,17 @@ func adjustClaudeStreamDataForClient(info *relaycommon.RelayInfo, response *dto.
 	}
 	adjustedData := common.StringToByteSlice(data)
 	if response.Message != nil && response.Message.Usage != nil {
-		usage, changed := service.AdjustCacheTokensForClaudeClient(info, response.Message.Usage)
-		if changed {
-			usageJSON, err := common.Marshal(usage)
-			if err != nil {
-				return "", err
-			}
-			adjustedData, err = ojson.SetRawBytes(adjustedData, "message.usage", usageJSON)
-			if err != nil {
-				return "", err
-			}
+		var err error
+		adjustedData, err = service.AdjustClaudeUsageDataForClient(info, adjustedData, "message.usage", response.Message.Usage)
+		if err != nil {
+			return "", err
 		}
 	}
 	if response.Usage != nil {
-		usage, changed := service.AdjustCacheTokensForClaudeClient(info, response.Usage)
-		if changed {
-			usageJSON, err := common.Marshal(usage)
-			if err != nil {
-				return "", err
-			}
-			adjustedData, err = ojson.SetRawBytes(adjustedData, "usage", usageJSON)
-			if err != nil {
-				return "", err
-			}
+		var err error
+		adjustedData, err = service.AdjustClaudeUsageDataForClient(info, adjustedData, "usage", response.Usage)
+		if err != nil {
+			return "", err
 		}
 	}
 	return string(adjustedData), nil
@@ -469,16 +457,9 @@ func HandleClaudeResponseData(c *gin.Context, info *relaycommon.RelayInfo, claud
 	case types.RelayFormatClaude:
 		responseData = data
 		if claudeResponse.Usage != nil {
-			clientUsage, changed := service.AdjustCacheTokensForClaudeClient(info, claudeResponse.Usage)
-			if changed {
-				usageJSON, marshalErr := common.Marshal(clientUsage)
-				if marshalErr != nil {
-					return types.NewError(marshalErr, types.ErrorCodeBadResponseBody)
-				}
-				responseData, err = ojson.SetRawBytes(responseData, "usage", usageJSON)
-				if err != nil {
-					return types.NewError(err, types.ErrorCodeBadResponseBody)
-				}
+			responseData, err = service.AdjustClaudeUsageDataForClient(info, responseData, "usage", claudeResponse.Usage)
+			if err != nil {
+				return types.NewError(err, types.ErrorCodeBadResponseBody)
 			}
 		}
 	case types.RelayFormatGemini:

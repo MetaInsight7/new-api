@@ -100,6 +100,8 @@ func TestImageCacheUsageAcrossResponseFormats(t *testing.T) {
 					contentType = "text/event-stream"
 				}
 				ctx, recorder, response, info := newImageTestContext(t, body, contentType, stream)
+				factor := 0.5
+				info.ChannelSetting.CacheTokenFactor = &factor
 				info.RelayMode = relayconstant.RelayModeImagesGenerations
 				if mode == "image_edit" {
 					info.RelayMode = relayconstant.RelayModeImagesEdits
@@ -112,10 +114,28 @@ func TestImageCacheUsageAcrossResponseFormats(t *testing.T) {
 				assert.Equal(t, 300, usage.PromptTokensDetails.CachedTokens)
 				require.NotNil(t, usage.PromptTokensDetails.CachedTokensDetails)
 				assert.Equal(t, 200, *usage.PromptTokensDetails.CachedTokensDetails.ImageTokens)
-				assert.Contains(t, recorder.Body.String(), `"cached_tokens_details":{"text_tokens":100,"image_tokens":200}`)
+				assert.Contains(t, recorder.Body.String(), `"cached_tokens":150`)
+				assert.Contains(t, recorder.Body.String(), `"cached_tokens_details":{"text_tokens":50,"image_tokens":100}`)
 			})
 		}
 	}
+}
+
+func TestOpenaiImageJSONAsStreamAdjustsCacheUsage(t *testing.T) {
+	const usageJSON = `{"input_tokens":1000,"output_tokens":100,"total_tokens":1100,"input_tokens_details":{"cached_tokens":300,"cached_tokens_details":{"text_tokens":100,"image_tokens":200}}}`
+	body := `{"data":[{"b64_json":"image"}],"usage":` + usageJSON + `}`
+	context, recorder, response, info := newImageTestContext(t, body, "application/json", true)
+	info.RelayMode = relayconstant.RelayModeImagesGenerations
+	factor := 0.5
+	info.ChannelSetting.CacheTokenFactor = &factor
+
+	result, apiErr := (&Adaptor{}).DoResponse(context, response, info)
+
+	require.Nil(t, apiErr)
+	usage := result.(*dto.Usage)
+	assert.Equal(t, 300, usage.PromptTokensDetails.CachedTokens)
+	assert.Contains(t, recorder.Body.String(), `"cached_tokens":150`)
+	assert.Contains(t, recorder.Body.String(), `"cached_tokens_details":{"text_tokens":50,"image_tokens":100}`)
 }
 
 func TestNormalizeOpenAIUsageMapsOutputImageTokens(t *testing.T) {

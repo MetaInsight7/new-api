@@ -172,7 +172,8 @@ func RelayChatOverCodex(ctx *gin.Context, info *relaycommon.RelayInfo, response 
 		}
 	}
 	bridge.estimateCompletedUsage(responseText.String())
-	chatResponse.Usage = *bridge.usage
+	clientUsage, _ := service.AdjustCacheTokensForOpenAIClient(bridge.info, bridge.usage)
+	chatResponse.Usage = *clientUsage
 	ctx.JSON(http.StatusOK, chatResponse)
 	return bridge.usage, nil
 }
@@ -278,7 +279,7 @@ func (bridge *codexChatBridge) consume(payload, eventType string) (bool, *types.
 			return false, types.NewOpenAIError(errors.New("Invalid converted Codex Chat chunk"), types.ErrorCodeBadResponse, http.StatusBadGateway)
 		}
 		if terminal && chunk.Usage != nil {
-			chunk.Usage = bridge.usage
+			chunk.Usage, _ = service.AdjustCacheTokensForOpenAIClient(bridge.info, bridge.usage)
 		}
 		if err := bridge.sendChunk(chunk, terminal); err != nil {
 			return false, types.NewOpenAIError(errors.New("Failed to write Codex Chat response"), types.ErrorCodeBadResponse, http.StatusBadGateway)

@@ -741,15 +741,7 @@ func adjustResponsesWSUsageForClient(info *relaycommon.RelayInfo, event *dto.Res
 	if event == nil || event.Response == nil || event.Response.Usage == nil {
 		return body, nil
 	}
-	usage, changed := service.AdjustCacheTokensForOpenAIClient(info, event.Response.Usage)
-	if !changed {
-		return body, nil
-	}
-	usageJSON, err := common.Marshal(usage)
-	if err != nil {
-		return nil, err
-	}
-	return ojson.SetRawBytes(body, "response.usage", usageJSON)
+	return service.AdjustOpenAIUsageDataForClient(info, body, "response.usage", event.Response.Usage)
 }
 
 // A single generation is active, but a cancel can fail independently. Correlate

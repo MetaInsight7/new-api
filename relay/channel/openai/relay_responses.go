@@ -50,15 +50,9 @@ func OaiResponsesHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 	// compute usage
 	usage := &dto.Usage{}
 	service.ApplyResponsesUsage(usage, responsesResponse.Usage)
-	if adjustedUsage, changed := service.AdjustCacheTokensForOpenAIClient(info, responsesResponse.Usage); changed {
-		usageJSON, marshalErr := common.Marshal(adjustedUsage)
-		if marshalErr != nil {
-			return nil, types.NewOpenAIError(marshalErr, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
-		}
-		responseBody, err = ojson.SetRawBytes(responseBody, "usage", usageJSON)
-		if err != nil {
-			return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
-		}
+	responseBody, err = service.AdjustOpenAIUsageDataForClient(info, responseBody, "usage", responsesResponse.Usage)
+	if err != nil {
+		return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 	}
 
 	service.IOCopyBytesGracefully(c, resp, responseBody)
@@ -117,6 +111,11 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 				terminalData := data
 				if info.GetChannelType() == constant.ChannelTypeCodex {
 					terminalData = sanitizeCodexTerminalEvent(data, streamResponse.Type)
+				}
+				terminalData, adjustErr := adjustResponsesStreamDataForClient(info, streamResponse, terminalData)
+				if adjustErr != nil {
+					sr.Stop(adjustErr)
+					return
 				}
 				if err := helper.ResponseChunkData(c, streamResponse, terminalData); err != nil {
 					logger.LogError(c, common.LogText("failed to send terminal Responses event: %s", err.Error()))
@@ -216,15 +215,7 @@ func adjustResponsesStreamDataForClient(info *relaycommon.RelayInfo, response dt
 	if response.Response == nil || response.Response.Usage == nil {
 		return data, nil
 	}
-	adjustedUsage, changed := service.AdjustCacheTokensForOpenAIClient(info, response.Response.Usage)
-	if !changed {
-		return data, nil
-	}
-	usageJSON, err := common.Marshal(adjustedUsage)
-	if err != nil {
-		return "", err
-	}
-	adjustedData, err := ojson.SetRawBytes(common.StringToByteSlice(data), "response.usage", usageJSON)
+	adjustedData, err := service.AdjustOpenAIUsageDataForClient(info, common.StringToByteSlice(data), "response.usage", response.Response.Usage)
 	if err != nil {
 		return "", err
 	}

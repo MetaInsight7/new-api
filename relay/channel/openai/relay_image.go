@@ -42,11 +42,15 @@ func OpenaiImageHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.
 
 	info.UpdateImageCount(openaiImageResponseCount(responseBody))
 
-	// 写入新的 response body
-	service.IOCopyBytesGracefully(c, resp, responseBody)
-
 	normalizeOpenAIUsage(&usageResp.Usage)
 	applyUsagePostProcessing(info, &usageResp.Usage, responseBody)
+	clientResponseBody, err := service.AdjustOpenAIUsageDataForClient(info, responseBody, "usage", &usageResp.Usage)
+	if err != nil {
+		return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
+	}
+
+	// 写入新的 response body
+	service.IOCopyBytesGracefully(c, resp, clientResponseBody)
 	return &usageResp.Usage, nil
 }
 
@@ -154,16 +158,23 @@ func OpenaiImageStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp 
 			Type  string    `json:"type"`
 			Usage dto.Usage `json:"usage"`
 		}
+		clientRaw := raw
 		if err := common.Unmarshal(raw, &chunk); err == nil {
 			normalizeOpenAIUsage(&chunk.Usage)
+			applyUsagePostProcessing(info, &chunk.Usage, raw)
 			if service.ValidUsage(&chunk.Usage) {
 				usage = &chunk.Usage
+			}
+			clientRaw, err = service.AdjustOpenAIUsageDataForClient(info, raw, "usage", &chunk.Usage)
+			if err != nil {
+				sr.Stop(err)
+				return
 			}
 			if chunk.Type == "image_generation.completed" || chunk.Type == "image_edit.completed" {
 				completedImages++
 			}
 		}
-		if err := writeOpenaiImageStreamChunk(c, raw); err != nil {
+		if err := writeOpenaiImageStreamChunk(c, clientRaw); err != nil {
 			sr.Stop(err)
 		}
 	})
@@ -297,7 +308,8 @@ func openaiImageJSONAsStreamHandler(c *gin.Context, info *relaycommon.RelayInfo,
 	validUsage := service.ValidUsage(&usageResp.Usage)
 	var usageJSON []byte
 	if validUsage {
-		usageJSON, err = common.Marshal(usageResp.Usage)
+		clientUsage, _ := service.AdjustCacheTokensForOpenAIClient(info, &usageResp.Usage)
+		usageJSON, err = common.Marshal(clientUsage)
 		if err != nil {
 			return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 		}

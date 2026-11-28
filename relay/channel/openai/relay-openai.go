@@ -110,24 +110,21 @@ func sendStreamData(c *gin.Context, info *relaycommon.RelayInfo, data string, fo
 }
 
 func adjustOpenAIStreamDataForClient(info *relaycommon.RelayInfo, data string) (string, error) {
-	if !strings.Contains(data, `"usage"`) {
+	if !strings.Contains(data, `"usage"`) && !strings.Contains(data, `"cache_n"`) {
 		return data, nil
 	}
 	var streamResponse struct {
 		Usage *dto.Usage `json:"usage"`
 	}
-	if err := common.UnmarshalJsonStr(data, &streamResponse); err != nil || streamResponse.Usage == nil {
+	if err := common.UnmarshalJsonStr(data, &streamResponse); err != nil {
 		return data, nil
 	}
-	adjustedUsage, changed := service.AdjustCacheTokensForOpenAIClient(info, streamResponse.Usage)
-	if !changed {
-		return data, nil
+	usage := streamResponse.Usage
+	if usage == nil {
+		usage = &dto.Usage{}
 	}
-	usageJSON, err := common.Marshal(adjustedUsage)
-	if err != nil {
-		return "", err
-	}
-	adjustedData, err := ojson.SetRawBytes(common.StringToByteSlice(data), "usage", usageJSON)
+	applyUsagePostProcessing(info, usage, common.StringToByteSlice(data))
+	adjustedData, err := service.AdjustOpenAIUsageDataForClient(info, common.StringToByteSlice(data), "usage", usage)
 	if err != nil {
 		return "", err
 	}
@@ -375,12 +372,17 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 
 	switch info.RelayFormat {
 	case types.RelayFormatOpenAI:
-		if usageModified || cacheTokenUsageModified {
+		if usageModified {
 			usageJSON, err := common.Marshal(clientUsage)
 			if err != nil {
 				return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 			}
 			responseBody, err = ojson.SetRawBytes(responseBody, "usage", usageJSON)
+			if err != nil {
+				return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
+			}
+		} else if cacheTokenUsageModified {
+			responseBody, err = service.AdjustOpenAIUsageDataForClient(info, responseBody, "usage", &simpleResponse.Usage)
 			if err != nil {
 				return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 			}

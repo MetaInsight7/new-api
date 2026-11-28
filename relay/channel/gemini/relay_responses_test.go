@@ -28,6 +28,8 @@ func TestGeminiResponsesHandlerReturnsOpenAIResponsesJSON(t *testing.T) {
 	c.Set(common.RequestIdKey, "gemini-responses-test")
 
 	info := newGeminiResponsesRelayInfo(false)
+	factor := 0.5
+	info.ChannelSetting.CacheTokenFactor = &factor
 	payload := dto.GeminiChatResponse{
 		Candidates: []dto.GeminiChatCandidate{
 			{
@@ -40,9 +42,10 @@ func TestGeminiResponsesHandlerReturnsOpenAIResponsesJSON(t *testing.T) {
 			},
 		},
 		UsageMetadata: dto.GeminiUsageMetadata{
-			PromptTokenCount:     2,
-			CandidatesTokenCount: 3,
-			TotalTokenCount:      5,
+			PromptTokenCount:        4,
+			CandidatesTokenCount:    3,
+			TotalTokenCount:         7,
+			CachedContentTokenCount: 2,
 		},
 	}
 	body, err := common.Marshal(payload)
@@ -53,16 +56,19 @@ func TestGeminiResponsesHandlerReturnsOpenAIResponsesJSON(t *testing.T) {
 	})
 	require.Nil(t, newAPIError)
 	require.NotNil(t, usage)
-	assert.Equal(t, 2, usage.PromptTokens)
+	assert.Equal(t, 4, usage.PromptTokens)
 	assert.Equal(t, 3, usage.CompletionTokens)
+	assert.Equal(t, 2, usage.PromptTokensDetails.CachedTokens)
 
 	got := recorder.Body.String()
 	assert.Contains(t, got, `"object":"response"`)
 	assert.Contains(t, got, `"status":"completed"`)
 	assert.Contains(t, got, `"type":"output_text"`)
 	assert.Contains(t, got, `"text":"hello"`)
-	assert.Contains(t, got, `"input_tokens":2`)
+	assert.Contains(t, got, `"input_tokens":4`)
 	assert.Contains(t, got, `"output_tokens":3`)
+	assert.Contains(t, got, `"cached_tokens":1`)
+	assert.NotContains(t, got, `"cached_tokens":2`)
 	assert.NotContains(t, got, `"choices"`)
 	assert.NotContains(t, got, `"candidates"`)
 }
@@ -94,6 +100,8 @@ func TestGeminiResponsesStreamHandlerReturnsOpenAIResponsesSSE(t *testing.T) {
 	t.Cleanup(func() { constant.StreamingTimeout = oldStreamingTimeout })
 
 	info := newGeminiResponsesRelayInfo(true)
+	factor := 0.5
+	info.ChannelSetting.CacheTokenFactor = &factor
 	first := dto.GeminiChatResponse{
 		Candidates: []dto.GeminiChatCandidate{
 			{
@@ -106,9 +114,10 @@ func TestGeminiResponsesStreamHandlerReturnsOpenAIResponsesSSE(t *testing.T) {
 			},
 		},
 		UsageMetadata: dto.GeminiUsageMetadata{
-			PromptTokenCount:     2,
-			CandidatesTokenCount: 3,
-			TotalTokenCount:      5,
+			PromptTokenCount:        4,
+			CandidatesTokenCount:    3,
+			TotalTokenCount:         7,
+			CachedContentTokenCount: 2,
 		},
 	}
 	stop := "STOP"
@@ -123,9 +132,10 @@ func TestGeminiResponsesStreamHandlerReturnsOpenAIResponsesSSE(t *testing.T) {
 			},
 		},
 		UsageMetadata: dto.GeminiUsageMetadata{
-			PromptTokenCount:     2,
-			CandidatesTokenCount: 3,
-			TotalTokenCount:      5,
+			PromptTokenCount:        4,
+			CandidatesTokenCount:    3,
+			TotalTokenCount:         7,
+			CachedContentTokenCount: 2,
 		},
 	}
 	firstData, err := common.Marshal(first)
@@ -146,7 +156,8 @@ func TestGeminiResponsesStreamHandlerReturnsOpenAIResponsesSSE(t *testing.T) {
 	})
 	require.Nil(t, newAPIError)
 	require.NotNil(t, usage)
-	assert.Equal(t, 5, usage.TotalTokens)
+	assert.Equal(t, 7, usage.TotalTokens)
+	assert.Equal(t, 2, usage.PromptTokensDetails.CachedTokens)
 
 	got := recorder.Body.String()
 	assert.Equal(t, "text/event-stream", recorder.Header().Get("Content-Type"))
@@ -154,8 +165,10 @@ func TestGeminiResponsesStreamHandlerReturnsOpenAIResponsesSSE(t *testing.T) {
 	assert.Contains(t, got, `event: response.output_text.delta`)
 	assert.Contains(t, got, `"delta":"hello"`)
 	assert.Contains(t, got, `event: response.completed`)
-	assert.Contains(t, got, `"input_tokens":2`)
+	assert.Contains(t, got, `"input_tokens":4`)
 	assert.Contains(t, got, `"output_tokens":3`)
+	assert.Contains(t, got, `"cached_tokens":1`)
+	assert.NotContains(t, got, `"cached_tokens":2`)
 	assert.NotContains(t, got, `"choices"`)
 	assert.NotContains(t, got, `"candidates"`)
 	requireOrderedGeminiResponsesSubstrings(t, got,

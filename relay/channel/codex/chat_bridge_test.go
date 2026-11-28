@@ -223,6 +223,8 @@ func TestRelayChatOverCodexBillsOnlyNativeResponsesUsage(test *testing.T) {
 				body := `data: {"type":"response.output_text.delta","delta":"hello"}` + "\n\n" +
 					`data: {"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":20,"output_tokens":5,"total_tokens":25,"input_tokens_details":{"cached_tokens":4},` + extra + `}}}` + "\n\n"
 				ctx, recorder, info, response := newCodexChatBridgeFixture(stream, io.NopCloser(strings.NewReader(body)))
+				factor := 0.5
+				info.ChannelSetting.CacheTokenFactor = &factor
 				info.ShouldIncludeUsage = true
 				usage, apiErr := (&Adaptor{}).DoResponse(ctx, response, info)
 				require.Nil(test, apiErr)
@@ -237,6 +239,8 @@ func TestRelayChatOverCodexBillsOnlyNativeResponsesUsage(test *testing.T) {
 				assert.Equal(test, dto.BillingUsageSemanticOpenAI, canonical.UsageSemantic)
 				assert.Contains(test, recorder.Body.String(), `"prompt_tokens":20`)
 				assert.Contains(test, recorder.Body.String(), `"completion_tokens":5`)
+				assert.Contains(test, recorder.Body.String(), `"cached_tokens":2`)
+				assert.NotContains(test, recorder.Body.String(), `"cached_tokens":4`)
 			})
 		}
 	}

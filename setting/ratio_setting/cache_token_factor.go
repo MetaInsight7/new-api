@@ -1,12 +1,12 @@
 package ratio_setting
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"strings"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/types"
 )
 
@@ -43,7 +43,7 @@ func UpdateGroupCacheTokenFactorByJSONString(jsonStr string) error {
 
 func CheckGroupCacheTokenFactor(jsonStr string) error {
 	factors := make(map[string]float64)
-	if err := json.Unmarshal([]byte(jsonStr), &factors); err != nil {
+	if err := common.UnmarshalJsonStr(jsonStr, &factors); err != nil {
 		return err
 	}
 	for group, factor := range factors {

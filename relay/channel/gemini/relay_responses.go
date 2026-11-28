@@ -70,7 +70,8 @@ func GeminiResponsesHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *h
 		responsesResp.ID = responseID
 	}
 	responsesResp.Model = info.UpstreamModelName
-	responsesResp.Usage = relayconvert.UsageFromChatUsage(&usage)
+	clientUsage, _ := service.AdjustCacheTokensForOpenAIClient(info, &usage)
+	responsesResp.Usage = relayconvert.UsageFromChatUsage(clientUsage)
 
 	responseBody, err = common.Marshal(responsesResp)
 	if err != nil {
