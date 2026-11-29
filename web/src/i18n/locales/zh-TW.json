@@ -8662,6 +8662,21 @@
     "A custom channel factor overrides the selected billing group, including an explicit value of 1.": "自訂渠道係數會覆蓋所選計費分組，包括明確設定為 1。",
     "Scales cache-read tokens for billing, logs, and returned usage. Cache writes are unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "調整計費、日誌和回傳用量中的快取讀取 Token。快取寫入不變；Anthropic 用量會將減少的快取讀取量歸入一般輸入。",
     "Cache token factor must be between 0 and 1": "快取 Token 係數必須介於 0 和 1 之間",
-    "Cache token factor is required in custom mode": "自訂模式必須填寫快取 Token 係數"
+    "Cache token factor is required in custom mode": "自訂模式必須填寫快取 Token 係數",
+    "Scales cache-read tokens for billing, logs, and returned usage. Cache writes remain unchanged.": "調整計費、日誌與回傳用量中的快取讀取 Token。快取寫入保持不變。",
+    "Claude/Anthropic requests, Realtime WebSocket, and audio accounting are not adjusted.": "不調整 Claude/Anthropic 請求、Realtime WebSocket 與音訊計費。",
+    "Cache token block size": "快取 Token 區塊大小",
+    "Exact token counting (1 token)": "精確 Token 計數（1 Token）",
+    "64-token blocks": "64 Token 區塊",
+    "128-token blocks": "128 Token 區塊",
+    "256-token blocks": "256 Token 區塊",
+    "Rounds adjusted cache reads down to this channel's native block size.": "將調整後的快取讀取 Token 向下取整至該渠道的原生區塊大小。",
+    "Minimum cached tokens": "最低快取 Token 數",
+    "Adjusted values below this threshold are reported as zero. Use 1024 for native OpenAI caching.": "低於此門檻的調整結果將記為 0。OpenAI 原生快取請使用 1024。",
+    "Scale cache-read tokens from 0 to 1 for billing, logs, and returned usage. A channel custom value overrides its group. Cache writes remain unchanged.": "對計費、日誌與回傳用量中的快取讀取 Token 套用 0 到 1 的係數。渠道自訂值會覆蓋分組值。快取寫入保持不變。",
+    "JSON map of billing group → cache-read token factor from 0 to 1. A channel custom value overrides this group value; omitted groups use 1. Billing, logs, and returned usage stay aligned while cache writes remain unchanged. Claude/Anthropic requests are excluded.": "計費分組到快取讀取 Token 係數（0 到 1）的 JSON 對應。渠道自訂值會覆蓋分組值；未設定的分組使用 1。計費、日誌與回傳用量保持一致，快取寫入不變，並排除 Claude/Anthropic 請求。",
+    "Cache token block size must be 1, 64, 128, or 256": "快取 Token 區塊大小必須為 1、64、128 或 256",
+    "Minimum cached tokens must be a non-negative integer": "最低快取 Token 數必須為非負整數",
+    "Minimum cached tokens must be zero or a multiple of the block size": "最低快取 Token 數必須為 0 或區塊大小的整數倍"
   }
 }

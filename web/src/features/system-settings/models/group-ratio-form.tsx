@@ -334,7 +334,7 @@ export const GroupRatioForm = memo(function GroupRatioForm({
                   </FormControl>
                   <FormDescription>
                     {t(
-                      'JSON map of billing group → cache-read token factor from 0 to 1. A channel custom value overrides this group value; omitted groups use 1. Billing, logs, and returned usage stay aligned while cache writes remain unchanged.'
+                      'JSON map of billing group → cache-read token factor from 0 to 1. A channel custom value overrides this group value; omitted groups use 1. Billing, logs, and returned usage stay aligned while cache writes remain unchanged. Claude/Anthropic requests are excluded.'
                     )}
                   </FormDescription>
                   <FormMessage />

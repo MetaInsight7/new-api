@@ -1,20 +1,16 @@
 package service
 
 import (
-	"net/http/httptest"
 	"testing"
 
 	"github.com/MoeForge/moego/ojson"
 	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/relayconvert"
 	relaytypes "github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
-	hosttypes "github.com/QuantumNous/new-api/types"
-	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -107,7 +103,7 @@ func TestApplyCacheTokenBillingFactorInheritsGroup(t *testing.T) {
 	assert.Equal(t, 480, adjusted.PromptTokensDetails.CachedTokens)
 }
 
-func TestApplyCacheTokenBillingFactorReclassifiesAnthropicCacheRead(t *testing.T) {
+func TestApplyCacheTokenBillingFactorSkipsAnthropicCacheRead(t *testing.T) {
 	setCacheTokenFactorsForTest(t, `{"deepseek":0.99}`)
 
 	usage := &dto.Usage{
@@ -123,14 +119,68 @@ func TestApplyCacheTokenBillingFactorReclassifiesAnthropicCacheRead(t *testing.T
 
 	adjusted, adjustment := applyCacheTokenBillingFactor(info, usage)
 
-	require.NotNil(t, adjustment)
-	assert.Equal(t, 299, adjusted.PromptTokensDetails.CachedTokens)
-	assert.Equal(t, 24, adjusted.PromptTokens)
-	assert.Equal(t, 29, adjusted.TotalTokens)
-	assert.Equal(t, 20, usage.PromptTokens)
-	assert.Equal(t, 303, usage.PromptTokensDetails.CachedTokens)
-	assert.Equal(t, adjustment.ReportedTokens-adjustment.BilledTokens, adjusted.PromptTokens-usage.PromptTokens)
-	assert.Equal(t, usage.PromptTokens+usage.PromptTokensDetails.CachedTokens, adjusted.PromptTokens+adjusted.PromptTokensDetails.CachedTokens)
+	assert.Same(t, usage, adjusted)
+	assert.Nil(t, adjustment)
+}
+
+func TestApplyCacheTokenBillingFactorUsesChannelAlignmentPolicy(t *testing.T) {
+	setCacheTokenFactorsForTest(t, `{"vip":0.95}`)
+	info := &relaycommon.RelayInfo{
+		UsingGroup: "vip",
+		ChannelMeta: &relaycommon.ChannelMeta{ChannelSetting: dto.ChannelSettings{
+			CacheTokenBlockSize: 128,
+			CacheTokenMinimum:   1024,
+		}},
+	}
+
+	tests := []struct {
+		name     string
+		reported int
+		want     int
+	}{
+		{name: "aligned blocks", reported: 4096, want: 3840},
+		{name: "rounds down to the previous block", reported: 1152, want: 1024},
+		{name: "drops values below the minimum", reported: 1024, want: 0},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			usage := &dto.Usage{PromptTokensDetails: dto.InputTokenDetails{CachedTokens: test.reported}}
+			adjusted, adjustment := applyCacheTokenBillingFactor(info, usage)
+
+			require.NotNil(t, adjustment)
+			assert.Equal(t, test.want, adjusted.PromptTokensDetails.CachedTokens)
+			assert.Equal(t, 128, adjustment.BlockSize)
+			assert.Equal(t, 1024, adjustment.Minimum)
+		})
+	}
+}
+
+func TestCacheTokenAlignmentKeepsCachedTokenDetailsConsistent(t *testing.T) {
+	factor := 0.95
+	textTokens := 3072
+	imageTokens := 1024
+	usage := &dto.Usage{PromptTokensDetails: dto.InputTokenDetails{
+		CachedTokens: 4096,
+		CachedTokensDetails: &dto.CachedTokenDetails{
+			TextTokens:  &textTokens,
+			ImageTokens: &imageTokens,
+		},
+	}}
+	info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{ChannelSetting: dto.ChannelSettings{
+		CacheTokenFactor:    &factor,
+		CacheTokenBlockSize: 128,
+		CacheTokenMinimum:   1024,
+	}}}
+
+	adjusted, changed := AdjustCacheTokensForOpenAIClient(info, usage)
+
+	require.True(t, changed)
+	require.NotNil(t, adjusted.PromptTokensDetails.CachedTokensDetails)
+	require.NotNil(t, adjusted.PromptTokensDetails.CachedTokensDetails.TextTokens)
+	require.NotNil(t, adjusted.PromptTokensDetails.CachedTokensDetails.ImageTokens)
+	assert.Equal(t, 3840, adjusted.PromptTokensDetails.CachedTokens)
+	assert.Equal(t, 3840, *adjusted.PromptTokensDetails.CachedTokensDetails.TextTokens+*adjusted.PromptTokensDetails.CachedTokensDetails.ImageTokens)
+	assert.Equal(t, 4096, usage.PromptTokensDetails.CachedTokens)
 }
 
 func TestClientUsageAdjustmentsPreserveRawUsageAndAreIdempotent(t *testing.T) {
@@ -157,19 +207,19 @@ func TestClientUsageAdjustmentsPreserveRawUsageAndAreIdempotent(t *testing.T) {
 		assert.Same(t, adjusted, second)
 	})
 
-	t.Run("Claude", func(t *testing.T) {
-		raw := &dto.ClaudeUsage{InputTokens: 20, CacheReadInputTokens: 300, OutputTokens: 5}
-		raw.BillingUsage = dto.NewClaudeMessagesBillingUsage(raw)
+	t.Run("Anthropic sidecar", func(t *testing.T) {
+		raw := &dto.Usage{
+			PromptTokens:        320,
+			PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 300},
+			BillingUsage: dto.NewClaudeMessagesBillingUsage(&dto.ClaudeUsage{
+				InputTokens:          20,
+				CacheReadInputTokens: 300,
+			}),
+		}
 
-		adjusted, changed := AdjustCacheTokensForClaudeClient(info, raw)
-		require.True(t, changed)
-		assert.Equal(t, 170, adjusted.InputTokens)
-		assert.Equal(t, 150, adjusted.CacheReadInputTokens)
-		assert.Equal(t, 170, adjusted.BillingUsage.ClaudeUsage.InputTokens)
-		assert.Equal(t, 150, adjusted.BillingUsage.ClaudeUsage.CacheReadInputTokens)
-		assert.Equal(t, 20, raw.InputTokens)
-		assert.Equal(t, 300, raw.CacheReadInputTokens)
-		assert.Equal(t, 320, adjusted.InputTokens+adjusted.CacheReadInputTokens)
+		adjusted, changed := AdjustCacheTokensForOpenAIClient(info, raw)
+		assert.False(t, changed)
+		assert.Same(t, raw, adjusted)
 	})
 
 	t.Run("Gemini", func(t *testing.T) {
@@ -226,20 +276,6 @@ func TestAdjustUsageDataForClientPreservesProviderExtensions(t *testing.T) {
 		assert.Equal(t, "kept", ojson.GetBytes(adjusted, "usage.vendor").Str)
 	})
 
-	t.Run("Claude", func(t *testing.T) {
-		data := []byte(`{"usage":{"input_tokens":20,"cache_read_input_tokens":300,"output_tokens":5,"provider_tier":"priority"}}`)
-		var payload struct {
-			Usage dto.ClaudeUsage `json:"usage"`
-		}
-		require.NoError(t, common.Unmarshal(data, &payload))
-
-		adjusted, err := AdjustClaudeUsageDataForClient(info, data, "usage", &payload.Usage)
-		require.NoError(t, err)
-		assert.Equal(t, int64(170), ojson.GetBytes(adjusted, "usage.input_tokens").Int())
-		assert.Equal(t, int64(150), ojson.GetBytes(adjusted, "usage.cache_read_input_tokens").Int())
-		assert.Equal(t, "priority", ojson.GetBytes(adjusted, "usage.provider_tier").Str)
-	})
-
 	t.Run("Gemini", func(t *testing.T) {
 		data := []byte(`{"usageMetadata":{"promptTokenCount":1000,"cachedContentTokenCount":600,"trafficType":"ON_DEMAND"}}`)
 		var payload struct {
@@ -287,120 +323,23 @@ func TestApplyCacheTokenBillingFactorSkipsAudioAccountingFallback(t *testing.T) 
 	assert.Nil(t, adjustment)
 }
 
-func TestCacheTokenFactorKeepsOpenRouterClaudePromptSemantics(t *testing.T) {
-	gin.SetMode(gin.TestMode)
+func TestCacheTokenFactorSkipsClaudeProtocol(t *testing.T) {
 	setCacheTokenFactorsForTest(t, `{"vip":0.5}`)
-
-	tests := []struct {
-		name          string
-		usage         *dto.Usage
-		wantPrompt    int
-		wantCacheRead int
-	}{
-		{
-			name: "legacy OpenRouter Claude total prompt",
-			usage: &dto.Usage{
-				PromptTokens:        2604,
-				CompletionTokens:    383,
-				TotalTokens:         2987,
-				PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 2432},
-			},
-			wantPrompt:    1388,
-			wantCacheRead: 1216,
-		},
-		{
-			name: "canonical Anthropic separate prompt",
-			usage: &dto.Usage{
-				PromptTokens:        172,
-				CompletionTokens:    383,
-				TotalTokens:         555,
-				UsageSemantic:       dto.BillingUsageSemanticAnthropic,
-				UsageSource:         dto.BillingUsageSourceClaudeMessages,
-				PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 2432},
-			},
-			wantPrompt:    1388,
-			wantCacheRead: 1216,
-		},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-			info := &relaycommon.RelayInfo{
-				UsingGroup:              "vip",
-				FinalRequestRelayFormat: relaytypes.RelayFormatClaude,
-				OriginModelName:         "anthropic/claude-test",
-				ChannelMeta:             &relaycommon.ChannelMeta{ChannelType: constant.ChannelTypeOpenRouter},
-				PriceData: hosttypes.PriceData{
-					ModelRatio:         1,
-					CompletionRatio:    1,
-					CacheRatio:         0.1,
-					CacheCreationRatio: 1,
-					GroupRatioInfo:     hosttypes.GroupRatioInfo{GroupRatio: 1},
-				},
-			}
-
-			adjusted, adjustment := applyCacheTokenBillingFactor(info, test.usage)
-			require.NotNil(t, adjustment)
-			summary := calculateTextQuotaSummary(ctx, info, adjusted)
-
-			assert.Equal(t, test.wantPrompt, summary.PromptTokens)
-			assert.Equal(t, test.wantCacheRead, summary.CacheTokens)
-			assert.Equal(t, 1893, summary.Quota)
-		})
-	}
-}
-
-func TestCacheTokenFactorPreservesOpenRouterInferredCacheCreation(t *testing.T) {
-	setCacheTokenFactorsForTest(t, `{"vip":0.5}`)
-
-	var modelName string
-	var modelRatio float64
-	for candidate, ratio := range ratio_setting.GetDefaultModelRatioMap() {
-		if ratio > 0 {
-			modelName = candidate
-			modelRatio = ratio
-			break
-		}
-	}
-	require.NotEmpty(t, modelName)
-
-	priceData := hosttypes.PriceData{
-		ModelRatio:         modelRatio,
-		CompletionRatio:    1,
-		CacheRatio:         0.1,
-		CacheCreationRatio: 1.25,
-		GroupRatioInfo:     hosttypes.GroupRatioInfo{GroupRatio: 1},
-	}
-	const promptTokens = 1000
-	const cacheReadTokens = 600
-	const completionTokens = 100
-	const cacheCreationTokens = 100
-	basePrice := modelRatio / common.QuotaPerUnit
-	usage := &dto.Usage{
-		PromptTokens:     promptTokens,
-		CompletionTokens: completionTokens,
-		TotalTokens:      promptTokens + completionTokens,
-		Cost: promptTokens*basePrice -
-			cacheReadTokens*(basePrice-basePrice*priceData.CacheRatio) +
-			completionTokens*basePrice*priceData.CompletionRatio +
-			cacheCreationTokens*(basePrice*priceData.CacheCreationRatio-basePrice),
-		PromptTokensDetails: dto.InputTokenDetails{CachedTokens: cacheReadTokens},
-	}
-	require.Equal(t, cacheCreationTokens, CalcOpenRouterCacheCreateTokens(*usage, priceData))
-
 	info := &relaycommon.RelayInfo{
 		UsingGroup:              "vip",
 		FinalRequestRelayFormat: relaytypes.RelayFormatClaude,
-		OriginModelName:         modelName,
-		ChannelMeta:             &relaycommon.ChannelMeta{ChannelType: constant.ChannelTypeOpenRouter},
-		PriceData:               priceData,
+	}
+	usage := &dto.Usage{
+		PromptTokens:        2604,
+		CompletionTokens:    383,
+		TotalTokens:         2987,
+		PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 2432},
 	}
 	adjusted, adjustment := applyCacheTokenBillingFactor(info, usage)
 
-	require.NotNil(t, adjustment)
-	assert.Equal(t, cacheCreationTokens, adjusted.PromptTokensDetails.CacheCreationTokensTotal())
-	assert.Zero(t, usage.PromptTokensDetails.CacheCreationTokensTotal())
+	assert.False(t, CacheTokenAdjustmentEnabled(info))
+	assert.Same(t, usage, adjusted)
+	assert.Nil(t, adjustment)
 }
 
 func TestAdjustCacheTokensForClientResponseHandlesResponsesConversionEvents(t *testing.T) {

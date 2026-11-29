@@ -13,6 +13,7 @@ import (
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/relayconvert"
+	relaytypes "github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/shopspring/decimal"
 )
@@ -25,6 +26,8 @@ const (
 
 type cacheTokenPolicy struct {
 	factor        decimal.Decimal
+	blockSize     int
+	minimum       int
 	source        string
 	groupFactor   *float64
 	channelFactor *float64
@@ -33,6 +36,8 @@ type cacheTokenPolicy struct {
 type cacheTokenAdjustment struct {
 	ReportedTokens  int
 	BilledTokens    int
+	BlockSize       int
+	Minimum         int
 	Source          string
 	GroupFactor     *float64
 	ChannelFactor   *float64
@@ -41,16 +46,23 @@ type cacheTokenAdjustment struct {
 
 func resolveCacheTokenPolicy(relayInfo *relaycommon.RelayInfo) cacheTokenPolicy {
 	policy := cacheTokenPolicy{
-		factor: decimal.NewFromInt(1),
-		source: cacheTokenFactorSourceDefault,
+		factor:    decimal.NewFromInt(1),
+		blockSize: 1,
+		source:    cacheTokenFactorSourceDefault,
 	}
-	if relayInfo == nil {
+	if relayInfo == nil || cacheTokenFactorDisabledForClaudeProtocol(relayInfo) {
 		return policy
 	}
 	if relayInfo.ChannelMeta != nil && relayInfo.CacheTokenPolicy != nil {
 		snapshot := relayInfo.CacheTokenPolicy
+		blockSize := snapshot.BlockSize
+		if blockSize <= 0 {
+			blockSize = 1
+		}
 		return cacheTokenPolicy{
 			factor:        decimal.NewFromFloat(snapshot.EffectiveFactor),
+			blockSize:     blockSize,
+			minimum:       max(snapshot.Minimum, 0),
 			source:        snapshot.Source,
 			groupFactor:   snapshot.GroupFactor,
 			channelFactor: snapshot.ChannelFactor,
@@ -70,8 +82,12 @@ func resolveCacheTokenPolicy(relayInfo *relaycommon.RelayInfo) cacheTokenPolicy 
 		policy.source = cacheTokenFactorSourceChannel
 	}
 	if relayInfo.ChannelMeta != nil {
+		policy.blockSize = relayInfo.ChannelSetting.EffectiveCacheTokenBlockSize()
+		policy.minimum = relayInfo.ChannelSetting.EffectiveCacheTokenMinimum()
 		relayInfo.CacheTokenPolicy = &relaycommon.CacheTokenFactorPolicySnapshot{
 			EffectiveFactor: policy.factor.InexactFloat64(),
+			BlockSize:       policy.blockSize,
+			Minimum:         policy.minimum,
 			Source:          policy.source,
 			GroupFactor:     policy.groupFactor,
 			ChannelFactor:   policy.channelFactor,
@@ -88,8 +104,30 @@ func CacheTokenAdjustmentEnabled(relayInfo *relaycommon.RelayInfo) bool {
 	return !resolveCacheTokenPolicy(relayInfo).isIdentity()
 }
 
+func cacheTokenFactorDisabledForClaudeProtocol(relayInfo *relaycommon.RelayInfo) bool {
+	return relayInfo != nil && (relayInfo.RelayFormat == relaytypes.RelayFormatClaude ||
+		relayInfo.GetFinalRequestRelayFormat() == relaytypes.RelayFormatClaude)
+}
+
+func cacheTokenFactorDisabledForUsage(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) bool {
+	disabledForProtocol := cacheTokenFactorDisabledForClaudeProtocol(relayInfo)
+	if disabledForProtocol || usage == nil {
+		return disabledForProtocol
+	}
+	if strings.EqualFold(usage.UsageSemantic, dto.BillingUsageSemanticAnthropic) {
+		return true
+	}
+	return billingUsageUsesAnthropicSemantics(usage.BillingUsage)
+}
+
+func billingUsageUsesAnthropicSemantics(usage *dto.BillingUsage) bool {
+	return usage != nil && (usage.ClaudeUsage != nil ||
+		strings.EqualFold(usage.Semantic, dto.BillingUsageSemanticAnthropic) ||
+		strings.EqualFold(usage.Source, dto.BillingUsageSourceClaudeMessages))
+}
+
 func AdjustCacheTokensForOpenAIClient(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) (*dto.Usage, bool) {
-	if openAIUsageUsesUnadjustedAudioAccounting(relayInfo, usage) {
+	if cacheTokenFactorDisabledForUsage(relayInfo, usage) || openAIUsageUsesUnadjustedAudioAccounting(relayInfo, usage) {
 		return usage, false
 	}
 	policy := resolveCacheTokenPolicy(relayInfo)
@@ -98,37 +136,14 @@ func AdjustCacheTokensForOpenAIClient(relayInfo *relaycommon.RelayInfo, usage *d
 	}
 
 	outerHasCache := hasOpenAICacheRead(usage)
-	adjustedBillingUsage, billingChanged := adjustBillingUsage(policy, usage.BillingUsage)
+	adjustedBillingUsage, billingChanged := adjustBillingUsage(relayInfo, policy, usage.BillingUsage)
 	if !outerHasCache && !billingChanged {
 		return usage, false
 	}
 
 	adjusted := cloneUsage(usage)
 	if outerHasCache {
-		scaleOpenAICacheRead(adjusted, policy.factor)
-	}
-	adjusted.BillingUsage = adjustedBillingUsage
-	adjusted.CacheTokenFactorApplied = true
-	return adjusted, true
-}
-
-func AdjustCacheTokensForClaudeClient(relayInfo *relaycommon.RelayInfo, usage *dto.ClaudeUsage) (*dto.ClaudeUsage, bool) {
-	policy := resolveCacheTokenPolicy(relayInfo)
-	if usage == nil || usage.CacheTokenFactorApplied || policy.isIdentity() {
-		return usage, false
-	}
-
-	outerHasCache := usage.CacheReadInputTokens > 0
-	adjustedBillingUsage, billingChanged := adjustBillingUsage(policy, usage.BillingUsage)
-	if !outerHasCache && !billingChanged {
-		return usage, false
-	}
-
-	adjusted := cloneClaudeUsage(usage)
-	if outerHasCache {
-		reportedTokens := adjusted.CacheReadInputTokens
-		adjusted.CacheReadInputTokens = scaleCacheTokenCount(reportedTokens, policy.factor)
-		adjusted.InputTokens += reportedTokens - adjusted.CacheReadInputTokens
+		scaleOpenAICacheRead(adjusted, policy)
 	}
 	adjusted.BillingUsage = adjustedBillingUsage
 	adjusted.CacheTokenFactorApplied = true
@@ -136,20 +151,23 @@ func AdjustCacheTokensForClaudeClient(relayInfo *relaycommon.RelayInfo, usage *d
 }
 
 func AdjustCacheTokensForGeminiClient(relayInfo *relaycommon.RelayInfo, usage *dto.GeminiUsageMetadata) (*dto.GeminiUsageMetadata, bool) {
+	if cacheTokenFactorDisabledForClaudeProtocol(relayInfo) || usage != nil && billingUsageUsesAnthropicSemantics(usage.BillingUsage) {
+		return usage, false
+	}
 	policy := resolveCacheTokenPolicy(relayInfo)
 	if usage == nil || usage.CacheTokenFactorApplied || policy.isIdentity() {
 		return usage, false
 	}
 
 	outerHasCache := usage.CachedContentTokenCount > 0
-	adjustedBillingUsage, billingChanged := adjustBillingUsage(policy, usage.BillingUsage)
+	adjustedBillingUsage, billingChanged := adjustBillingUsage(relayInfo, policy, usage.BillingUsage)
 	if !outerHasCache && !billingChanged {
 		return usage, false
 	}
 
 	adjusted := cloneGeminiUsageMetadata(usage)
 	if outerHasCache {
-		adjusted.CachedContentTokenCount = scaleCacheTokenCount(adjusted.CachedContentTokenCount, policy.factor)
+		adjusted.CachedContentTokenCount = scaleCacheTokenCount(adjusted.CachedContentTokenCount, policy)
 	}
 	adjusted.BillingUsage = adjustedBillingUsage
 	adjusted.CacheTokenFactorApplied = true
@@ -197,23 +215,6 @@ func AdjustOpenAIUsageDataForClient(relayInfo *relaycommon.RelayInfo, data []byt
 		patches = append(patches, cachedTokenDetailPatches(usageJSONPath(usagePath, "input_tokens_details.cached_tokens_details"), adjusted.InputTokensDetails.CachedTokensDetails)...)
 	}
 	return applyExistingJSONIntPatches(data, patches)
-}
-
-func AdjustClaudeUsageDataForClient(relayInfo *relaycommon.RelayInfo, data []byte, usagePath string, usage *dto.ClaudeUsage) ([]byte, error) {
-	adjusted, changed := AdjustCacheTokensForClaudeClient(relayInfo, usage)
-	if !changed {
-		return data, nil
-	}
-
-	cacheReadPath := usageJSONPath(usagePath, "cache_read_input_tokens")
-	if !ojson.GetBytes(data, cacheReadPath).Exists() {
-		return data, nil
-	}
-	patched, err := ojson.SetBytes(data, cacheReadPath, adjusted.CacheReadInputTokens)
-	if err != nil {
-		return nil, err
-	}
-	return ojson.SetBytes(patched, usageJSONPath(usagePath, "input_tokens"), adjusted.InputTokens)
 }
 
 func AdjustGeminiUsageDataForClient(relayInfo *relaycommon.RelayInfo, data []byte, usagePath string, usage *dto.GeminiUsageMetadata) ([]byte, error) {
@@ -286,34 +287,6 @@ func AdjustCacheTokensForClientResponse(relayInfo *relaycommon.RelayInfo, value 
 			}
 		}
 		return response
-	case *dto.ClaudeResponse:
-		adjusted, changed := adjustClaudeResponse(relayInfo, response)
-		if changed {
-			return adjusted
-		}
-		return value
-	case dto.ClaudeResponse:
-		adjusted, changed := adjustClaudeResponse(relayInfo, &response)
-		if changed {
-			return *adjusted
-		}
-		return response
-	case []*dto.ClaudeResponse:
-		var adjustedResponses []*dto.ClaudeResponse
-		for index, item := range response {
-			adjusted, changed := adjustClaudeResponse(relayInfo, item)
-			if !changed {
-				continue
-			}
-			if adjustedResponses == nil {
-				adjustedResponses = append([]*dto.ClaudeResponse(nil), response...)
-			}
-			adjustedResponses[index] = adjusted
-		}
-		if adjustedResponses != nil {
-			return adjustedResponses
-		}
-		return value
 	case *dto.GeminiChatResponse:
 		if response == nil {
 			return value
@@ -368,43 +341,9 @@ func adjustResponsesStreamResponseForClient(relayInfo *relaycommon.RelayInfo, re
 	return response
 }
 
-func adjustClaudeResponse(relayInfo *relaycommon.RelayInfo, response *dto.ClaudeResponse) (*dto.ClaudeResponse, bool) {
-	if response == nil {
-		return response, false
-	}
-
-	clone := *response
-	changed := false
-	if response.Usage != nil {
-		usage, usageChanged := AdjustCacheTokensForClaudeClient(relayInfo, response.Usage)
-		if usageChanged {
-			clone.Usage = usage
-			changed = true
-		}
-	}
-	if response.Message != nil && response.Message.Usage != nil {
-		usage, usageChanged := AdjustCacheTokensForClaudeClient(relayInfo, response.Message.Usage)
-		if usageChanged {
-			message := *response.Message
-			message.Usage = usage
-			clone.Message = &message
-			changed = true
-		}
-	}
-	if response.Delta != nil && response.Delta.Usage != nil {
-		usage, usageChanged := AdjustCacheTokensForClaudeClient(relayInfo, response.Delta.Usage)
-		if usageChanged {
-			delta := *response.Delta
-			delta.Usage = usage
-			clone.Delta = &delta
-			changed = true
-		}
-	}
-	return &clone, changed
-}
-
-func adjustBillingUsage(policy cacheTokenPolicy, usage *dto.BillingUsage) (*dto.BillingUsage, bool) {
-	if usage == nil || usage.CacheTokenFactorApplied || policy.isIdentity() {
+func adjustBillingUsage(relayInfo *relaycommon.RelayInfo, policy cacheTokenPolicy, usage *dto.BillingUsage) (*dto.BillingUsage, bool) {
+	if usage == nil || usage.CacheTokenFactorApplied || policy.isIdentity() ||
+		cacheTokenFactorDisabledForClaudeProtocol(relayInfo) || billingUsageUsesAnthropicSemantics(usage) {
 		return usage, false
 	}
 
@@ -412,16 +351,10 @@ func adjustBillingUsage(policy cacheTokenPolicy, usage *dto.BillingUsage) (*dto.
 	changed := false
 	switch {
 	case adjusted.OpenAIUsage != nil && hasOpenAICacheRead(adjusted.OpenAIUsage):
-		scaleOpenAICacheRead(adjusted.OpenAIUsage, policy.factor)
-		changed = true
-	case adjusted.ClaudeUsage != nil && adjusted.ClaudeUsage.CacheReadInputTokens > 0:
-		reportedTokens := adjusted.ClaudeUsage.CacheReadInputTokens
-		adjusted.ClaudeUsage.CacheReadInputTokens = scaleCacheTokenCount(reportedTokens, policy.factor)
-		adjusted.ClaudeUsage.InputTokens += reportedTokens - adjusted.ClaudeUsage.CacheReadInputTokens
-		adjusted.ClaudeUsage.CacheTokenFactorApplied = true
+		scaleOpenAICacheRead(adjusted.OpenAIUsage, policy)
 		changed = true
 	case adjusted.GeminiUsageMetadata != nil && adjusted.GeminiUsageMetadata.CachedContentTokenCount > 0:
-		adjusted.GeminiUsageMetadata.CachedContentTokenCount = scaleCacheTokenCount(adjusted.GeminiUsageMetadata.CachedContentTokenCount, policy.factor)
+		adjusted.GeminiUsageMetadata.CachedContentTokenCount = scaleCacheTokenCount(adjusted.GeminiUsageMetadata.CachedContentTokenCount, policy)
 		adjusted.GeminiUsageMetadata.CacheTokenFactorApplied = true
 		changed = true
 	}
@@ -433,7 +366,7 @@ func adjustBillingUsage(policy cacheTokenPolicy, usage *dto.BillingUsage) (*dto.
 }
 
 func applyCacheTokenBillingFactor(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) (*dto.Usage, *cacheTokenAdjustment) {
-	if openAIUsageUsesUnadjustedAudioAccounting(relayInfo, usage) {
+	if cacheTokenFactorDisabledForUsage(relayInfo, usage) || openAIUsageUsesUnadjustedAudioAccounting(relayInfo, usage) {
 		return usage, nil
 	}
 	policy := resolveCacheTokenPolicy(relayInfo)
@@ -443,19 +376,15 @@ func applyCacheTokenBillingFactor(relayInfo *relaycommon.RelayInfo, usage *dto.U
 
 	adjusted := cloneUsage(usage)
 	reportedTokens := primaryOpenAICacheRead(usage)
-	scaleOpenAICacheRead(adjusted, policy.factor)
+	scaleOpenAICacheRead(adjusted, policy)
 	billedTokens := primaryOpenAICacheRead(adjusted)
-	if usageSemanticFromUsage(relayInfo, usage) == dto.BillingUsageSemanticAnthropic &&
-		!isLegacyOpenRouterClaudeBilling(relayInfo, usage) {
-		adjusted.PromptTokens += reportedTokens - billedTokens
-		adjusted.TotalTokens = adjusted.PromptTokens + adjusted.CompletionTokens
-	}
-	preserveOpenRouterInferredCacheCreation(relayInfo, usage, adjusted)
 	adjusted.CacheTokenFactorApplied = true
 
 	return adjusted, &cacheTokenAdjustment{
 		ReportedTokens:  reportedTokens,
 		BilledTokens:    billedTokens,
+		BlockSize:       policy.blockSize,
+		Minimum:         policy.minimum,
 		Source:          policy.source,
 		GroupFactor:     policy.groupFactor,
 		ChannelFactor:   policy.channelFactor,
@@ -481,22 +410,6 @@ func openAIUsageUsesUnadjustedAudioAccounting(relayInfo *relaycommon.RelayInfo, 
 		ratio_setting.ContainsAudioCompletionRatio(relayInfo.OriginModelName))
 }
 
-func preserveOpenRouterInferredCacheCreation(relayInfo *relaycommon.RelayInfo, rawUsage, adjustedUsage *dto.Usage) {
-	if !isLegacyOpenRouterClaudeBilling(relayInfo, rawUsage) || rawUsage == nil || adjustedUsage == nil ||
-		rawUsage.PromptTokensDetails.CacheCreationTokensTotal() != 0 ||
-		relayInfo.PriceData.CacheCreationRatio == 1 || rawUsage.Cost == 0 || relayInfo.PriceData.UsePrice ||
-		hasCustomModelRatio(relayInfo.GetBillingModelName(), relayInfo.PriceData.ModelRatio) {
-		return
-	}
-
-	cacheCreationTokens := CalcOpenRouterCacheCreateTokens(*rawUsage, relayInfo.PriceData)
-	ordinaryPromptTokens := rawUsage.PromptTokens - rawUsage.PromptTokensDetails.CachedTokens
-	if cacheCreationTokens < 0 || ordinaryPromptTokens < cacheCreationTokens {
-		return
-	}
-	adjustedUsage.PromptTokensDetails.CachedCreationTokens = cacheCreationTokens
-}
-
 func isLegacyOpenRouterClaudeBilling(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) bool {
 	return relayInfo != nil && relayInfo.ChannelMeta != nil && usage != nil &&
 		relayInfo.ChannelType == constant.ChannelTypeOpenRouter &&
@@ -518,23 +431,6 @@ func cloneUsage(usage *dto.Usage) *dto.Usage {
 	if usage.OutputTokensDetails != nil {
 		outputDetails := *usage.OutputTokensDetails
 		clone.OutputTokensDetails = &outputDetails
-	}
-	return &clone
-}
-
-func cloneClaudeUsage(usage *dto.ClaudeUsage) *dto.ClaudeUsage {
-	if usage == nil {
-		return nil
-	}
-	clone := *usage
-	clone.BillingUsage = dto.CloneBillingUsage(usage.BillingUsage)
-	if usage.CacheCreation != nil {
-		cacheCreation := *usage.CacheCreation
-		clone.CacheCreation = &cacheCreation
-	}
-	if usage.ServerToolUse != nil {
-		serverToolUse := *usage.ServerToolUse
-		clone.ServerToolUse = &serverToolUse
 	}
 	return &clone
 }
@@ -574,46 +470,77 @@ func primaryOpenAICacheRead(usage *dto.Usage) int {
 	return usage.PromptCacheHitTokens
 }
 
-func scaleOpenAICacheRead(usage *dto.Usage, factor decimal.Decimal) {
+func scaleOpenAICacheRead(usage *dto.Usage, policy cacheTokenPolicy) {
 	if usage == nil {
 		return
 	}
-	scaleInputCachedTokens(&usage.PromptTokensDetails, factor)
+	scaleInputCachedTokens(&usage.PromptTokensDetails, policy)
 	if usage.InputTokensDetails != nil {
-		scaleInputCachedTokens(usage.InputTokensDetails, factor)
+		scaleInputCachedTokens(usage.InputTokensDetails, policy)
 	}
 	if usage.PromptCacheHitTokens > 0 {
-		usage.PromptCacheHitTokens = scaleCacheTokenCount(usage.PromptCacheHitTokens, factor)
+		usage.PromptCacheHitTokens = scaleCacheTokenCount(usage.PromptCacheHitTokens, policy)
 	}
 	usage.CacheTokenFactorApplied = true
 }
 
-func scaleInputCachedTokens(details *dto.InputTokenDetails, factor decimal.Decimal) {
+func scaleInputCachedTokens(details *dto.InputTokenDetails, policy cacheTokenPolicy) {
 	if details == nil {
 		return
 	}
-	details.CachedTokens = scaleCacheTokenCount(details.CachedTokens, factor)
+	reportedTokens := details.CachedTokens
+	details.CachedTokens = scaleCacheTokenCount(reportedTokens, policy)
 	if details.CachedTokensDetails == nil {
 		return
 	}
-	details.CachedTokensDetails.TextTokens = scaleOptionalCacheTokenCount(details.CachedTokensDetails.TextTokens, factor)
-	details.CachedTokensDetails.ImageTokens = scaleOptionalCacheTokenCount(details.CachedTokensDetails.ImageTokens, factor)
-	details.CachedTokensDetails.AudioTokens = scaleOptionalCacheTokenCount(details.CachedTokensDetails.AudioTokens, factor)
+	scaleCachedTokenDetails(details.CachedTokensDetails, reportedTokens, details.CachedTokens, policy)
 }
 
-func scaleOptionalCacheTokenCount(tokens *int, factor decimal.Decimal) *int {
-	if tokens == nil {
-		return nil
+func scaleCachedTokenDetails(details *dto.CachedTokenDetails, reportedTotal, adjustedTotal int, policy cacheTokenPolicy) {
+	values := []*int{details.TextTokens, details.ImageTokens, details.AudioTokens}
+	reportedDetailTotal := 0
+	positiveValues := make([]*int, 0, len(values))
+	for _, value := range values {
+		if value == nil || *value <= 0 {
+			continue
+		}
+		reportedDetailTotal += *value
+		positiveValues = append(positiveValues, value)
 	}
-	scaled := scaleCacheTokenCount(*tokens, factor)
-	return &scaled
+	if reportedTotal <= 0 {
+		for _, value := range positiveValues {
+			*value = scaleCacheTokenCount(*value, policy)
+		}
+		return
+	}
+
+	adjustedDetailTotal := 0
+	for index, value := range positiveValues {
+		if reportedDetailTotal == reportedTotal && index == len(positiveValues)-1 {
+			*value = max(adjustedTotal-adjustedDetailTotal, 0)
+			continue
+		}
+		scaled := decimal.NewFromInt(int64(*value)).
+			Mul(decimal.NewFromInt(int64(adjustedTotal))).
+			Div(decimal.NewFromInt(int64(reportedTotal))).
+			Floor()
+		*value = common.QuotaFromDecimal(scaled)
+		adjustedDetailTotal += *value
+	}
 }
 
-func scaleCacheTokenCount(tokens int, factor decimal.Decimal) int {
+func scaleCacheTokenCount(tokens int, policy cacheTokenPolicy) int {
 	if tokens <= 0 {
 		return tokens
 	}
-	return common.QuotaFromDecimal(decimal.NewFromInt(int64(tokens)).Mul(factor).Floor())
+	scaled := common.QuotaFromDecimal(decimal.NewFromInt(int64(tokens)).Mul(policy.factor).Floor())
+	if policy.blockSize > 1 {
+		scaled -= scaled % policy.blockSize
+	}
+	if scaled < policy.minimum {
+		return 0
+	}
+	return scaled
 }
 
 type jsonIntPatch struct {
@@ -676,6 +603,8 @@ func appendCacheTokenAdjustmentForLog(other *model.LogOther, adjustment *cacheTo
 	other.SetAdmin("cache_token_adjustment", map[string]any{
 		"reported_tokens":  adjustment.ReportedTokens,
 		"billed_tokens":    adjustment.BilledTokens,
+		"block_size":       adjustment.BlockSize,
+		"minimum":          adjustment.Minimum,
 		"source":           adjustment.Source,
 		"group_factor":     adjustment.GroupFactor,
 		"channel_factor":   adjustment.ChannelFactor,

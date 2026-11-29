@@ -129,6 +129,8 @@ export interface ChannelSettings {
   http2_connection_shards?: number
   tls_insecure_skip_verify?: boolean
   cache_token_factor?: number
+  cache_token_block_size?: number
+  cache_token_minimum?: number
 }
 
 export interface ChannelOtherSettings {

@@ -8662,6 +8662,21 @@
     "A custom channel factor overrides the selected billing group, including an explicit value of 1.": "自定义渠道系数会覆盖所选计费分组，包括显式设置为 1。",
     "Scales cache-read tokens for billing, logs, and returned usage. Cache writes are unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "调整计费、日志和返回用量中的缓存读取 Token。缓存写入不变；Anthropic 用量会将减少的缓存读取量归入普通输入。",
     "Cache token factor must be between 0 and 1": "缓存 Token 系数必须在 0 到 1 之间",
-    "Cache token factor is required in custom mode": "自定义模式必须填写缓存 Token 系数"
+    "Cache token factor is required in custom mode": "自定义模式必须填写缓存 Token 系数",
+    "Scales cache-read tokens for billing, logs, and returned usage. Cache writes remain unchanged.": "调整计费、日志和返回用量中的缓存读取 Token。缓存写入保持不变。",
+    "Claude/Anthropic requests, Realtime WebSocket, and audio accounting are not adjusted.": "不调整 Claude/Anthropic 请求、Realtime WebSocket 和音频计费。",
+    "Cache token block size": "缓存 Token 块大小",
+    "Exact token counting (1 token)": "精确 Token 计数（1 Token）",
+    "64-token blocks": "64 Token 块",
+    "128-token blocks": "128 Token 块",
+    "256-token blocks": "256 Token 块",
+    "Rounds adjusted cache reads down to this channel's native block size.": "将调整后的缓存读取 Token 向下取整到该渠道的原生块大小。",
+    "Minimum cached tokens": "最低缓存 Token 数",
+    "Adjusted values below this threshold are reported as zero. Use 1024 for native OpenAI caching.": "低于此阈值的调整结果将记为 0。OpenAI 原生缓存请使用 1024。",
+    "Scale cache-read tokens from 0 to 1 for billing, logs, and returned usage. A channel custom value overrides its group. Cache writes remain unchanged.": "对计费、日志与返回用量中的缓存读取 Token 应用 0 到 1 的系数。渠道自定义值覆盖分组值。缓存写入保持不变。",
+    "JSON map of billing group → cache-read token factor from 0 to 1. A channel custom value overrides this group value; omitted groups use 1. Billing, logs, and returned usage stay aligned while cache writes remain unchanged. Claude/Anthropic requests are excluded.": "计费分组到缓存读取 Token 系数（0 到 1）的 JSON 映射。渠道自定义值会覆盖分组值；未配置的分组使用 1。计费、日志与返回用量保持一致，缓存写入不变，并排除 Claude/Anthropic 请求。",
+    "Cache token block size must be 1, 64, 128, or 256": "缓存 Token 块大小必须为 1、64、128 或 256",
+    "Minimum cached tokens must be a non-negative integer": "最低缓存 Token 数必须为非负整数",
+    "Minimum cached tokens must be zero or a multiple of the block size": "最低缓存 Token 数必须为 0 或块大小的整数倍"
   }
 }

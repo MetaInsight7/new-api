@@ -914,9 +914,11 @@ function GroupCacheTokenFactorCard(props: {
         <CardTitle>{t('Cache billing adjustment')}</CardTitle>
         <CardDescription>
           {t(
-            'Scale cache-read tokens from 0 to 1 for billing, logs, and returned usage. A channel custom value overrides its group. Cache writes stay unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.'
+            'Scale cache-read tokens from 0 to 1 for billing, logs, and returned usage. A channel custom value overrides its group. Cache writes remain unchanged.'
           )}{' '}
-          {t('Realtime WebSocket and audio accounting are not adjusted.')}
+          {t(
+            'Claude/Anthropic requests, Realtime WebSocket, and audio accounting are not adjusted.'
+          )}
         </CardDescription>
       </CardHeader>
       <CardContent>

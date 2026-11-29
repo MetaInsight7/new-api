@@ -61,7 +61,12 @@ const CONFIGURATION_BLOCKS = {
   },
   billingAdjustment: {
     section: 'routing',
-    fields: ['cache_token_factor_mode', 'cache_token_factor'],
+    fields: [
+      'cache_token_factor_mode',
+      'cache_token_factor',
+      'cache_token_block_size',
+      'cache_token_minimum',
+    ],
   },
   overrideRules: {
     section: 'request',
@@ -178,7 +183,10 @@ export function getChannelConfigurationState(
       values.test_model?.trim() ||
       (values.auto_ban ?? 1) !== 1
     ),
-    billingAdjustment: values.cache_token_factor_mode === 'custom',
+    billingAdjustment:
+      values.cache_token_factor_mode === 'custom' ||
+      (values.cache_token_block_size ?? 1) !== 1 ||
+      (values.cache_token_minimum ?? 0) > 0,
     overrideRules:
       hasConfiguredJson(values.status_code_mapping) ||
       hasConfiguredJson(values.param_override) ||

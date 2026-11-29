@@ -287,6 +287,19 @@ export const channelFormSchema = z
       .min(0, 'Cache token factor must be between 0 and 1')
       .max(1, 'Cache token factor must be between 0 and 1')
       .optional(),
+    cache_token_block_size: z
+      .number()
+      .int('Cache token block size must be 1, 64, 128, or 256')
+      .refine(
+        (value) => [1, 64, 128, 256].includes(value),
+        'Cache token block size must be 1, 64, 128, or 256'
+      )
+      .optional(),
+    cache_token_minimum: z
+      .number()
+      .int('Minimum cached tokens must be a non-negative integer')
+      .min(0, 'Minimum cached tokens must be a non-negative integer')
+      .optional(),
     pass_through_body_enabled: z.boolean().optional(),
     responses_websocket_enabled: z.boolean().optional(),
     system_prompt: z.string().optional(),
@@ -460,6 +473,15 @@ export const channelFormSchema = z
         'Cache token factor is required in custom mode'
       )
     }
+    const blockSize = data.cache_token_block_size ?? 1
+    const minimum = data.cache_token_minimum ?? 0
+    if (minimum > 0 && minimum % blockSize !== 0) {
+      addRequiredIssue(
+        ctx,
+        'cache_token_minimum',
+        'Minimum cached tokens must be zero or a multiple of the block size'
+      )
+    }
   })
 
 export type ChannelFormValues = z.infer<typeof channelFormSchema>
@@ -508,6 +530,8 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   tls_insecure_skip_verify: false,
   cache_token_factor_mode: 'inherit',
   cache_token_factor: undefined,
+  cache_token_block_size: 1,
+  cache_token_minimum: 0,
   pass_through_body_enabled: false,
   responses_websocket_enabled: false,
   system_prompt: '',
@@ -563,6 +587,8 @@ export function transformChannelToFormDefaults(
     tls_insecure_skip_verify: false,
     cache_token_factor_mode: 'inherit' as 'inherit' | 'custom',
     cache_token_factor: undefined as number | undefined,
+    cache_token_block_size: 1,
+    cache_token_minimum: 0,
     pass_through_body_enabled: false,
     responses_websocket_enabled: false,
     system_prompt: '',
@@ -598,6 +624,14 @@ export function transformChannelToFormDefaults(
           hasCacheTokenFactor && typeof parsed.cache_token_factor === 'number'
             ? parsed.cache_token_factor
             : undefined,
+        cache_token_block_size:
+          typeof parsed.cache_token_block_size === 'number'
+            ? parsed.cache_token_block_size
+            : 1,
+        cache_token_minimum:
+          typeof parsed.cache_token_minimum === 'number'
+            ? parsed.cache_token_minimum
+            : 0,
         pass_through_body_enabled: parsed.pass_through_body_enabled || false,
         responses_websocket_enabled:
           parsed.responses_websocket_enabled === true,
@@ -802,6 +836,12 @@ export function buildSettingJSON(formData: ChannelFormValues): string {
     formData.cache_token_factor !== undefined
   ) {
     settingObj.cache_token_factor = formData.cache_token_factor
+  }
+  if ((formData.cache_token_block_size ?? 1) !== 1) {
+    settingObj.cache_token_block_size = formData.cache_token_block_size
+  }
+  if ((formData.cache_token_minimum ?? 0) > 0) {
+    settingObj.cache_token_minimum = formData.cache_token_minimum
   }
 
   return JSON.stringify(settingObj)

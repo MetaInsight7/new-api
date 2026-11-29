@@ -8662,6 +8662,21 @@
     "A custom channel factor overrides the selected billing group, including an explicit value of 1.": "Hệ số kênh tùy chỉnh ghi đè nhóm tính phí đã chọn, kể cả khi đặt rõ giá trị 1.",
     "Scales cache-read tokens for billing, logs, and returned usage. Cache writes are unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "Điều chỉnh token đọc bộ nhớ đệm trong tính phí, nhật ký và usage trả về. Token ghi bộ nhớ đệm không đổi; usage Anthropic chuyển phần bị giảm thành đầu vào thông thường.",
     "Cache token factor must be between 0 and 1": "Hệ số token bộ nhớ đệm phải nằm trong khoảng 0 đến 1",
-    "Cache token factor is required in custom mode": "Chế độ tùy chỉnh yêu cầu hệ số token bộ nhớ đệm"
+    "Cache token factor is required in custom mode": "Chế độ tùy chỉnh yêu cầu hệ số token bộ nhớ đệm",
+    "Scales cache-read tokens for billing, logs, and returned usage. Cache writes remain unchanged.": "Điều chỉnh token đọc bộ nhớ đệm trong tính phí, nhật ký và usage trả về. Token ghi bộ nhớ đệm không thay đổi.",
+    "Claude/Anthropic requests, Realtime WebSocket, and audio accounting are not adjusted.": "Không điều chỉnh yêu cầu Claude/Anthropic, Realtime WebSocket và cách tính phí âm thanh.",
+    "Cache token block size": "Kích thước khối token bộ nhớ đệm",
+    "Exact token counting (1 token)": "Đếm chính xác (1 token)",
+    "64-token blocks": "Khối 64 token",
+    "128-token blocks": "Khối 128 token",
+    "256-token blocks": "Khối 256 token",
+    "Rounds adjusted cache reads down to this channel's native block size.": "Làm tròn xuống số token đọc bộ nhớ đệm đã điều chỉnh theo kích thước khối gốc của kênh.",
+    "Minimum cached tokens": "Số token bộ nhớ đệm tối thiểu",
+    "Adjusted values below this threshold are reported as zero. Use 1024 for native OpenAI caching.": "Giá trị đã điều chỉnh dưới ngưỡng này được báo là 0. Dùng 1024 cho bộ nhớ đệm OpenAI gốc.",
+    "Scale cache-read tokens from 0 to 1 for billing, logs, and returned usage. A channel custom value overrides its group. Cache writes remain unchanged.": "Áp dụng hệ số từ 0 đến 1 cho token đọc bộ nhớ đệm trong tính phí, nhật ký và usage trả về. Giá trị của kênh ghi đè nhóm. Token ghi bộ nhớ đệm không thay đổi.",
+    "JSON map of billing group → cache-read token factor from 0 to 1. A channel custom value overrides this group value; omitted groups use 1. Billing, logs, and returned usage stay aligned while cache writes remain unchanged. Claude/Anthropic requests are excluded.": "Đối tượng JSON ánh xạ nhóm tính phí tới hệ số token đọc bộ nhớ đệm từ 0 đến 1. Giá trị của kênh ghi đè nhóm; nhóm bị bỏ qua dùng 1. Tính phí, nhật ký và usage trả về luôn nhất quán, còn token ghi bộ nhớ đệm không đổi. Yêu cầu Claude/Anthropic bị loại trừ.",
+    "Cache token block size must be 1, 64, 128, or 256": "Kích thước khối token bộ nhớ đệm phải là 1, 64, 128 hoặc 256",
+    "Minimum cached tokens must be a non-negative integer": "Số token bộ nhớ đệm tối thiểu phải là số nguyên không âm",
+    "Minimum cached tokens must be zero or a multiple of the block size": "Số token bộ nhớ đệm tối thiểu phải bằng 0 hoặc là bội số của kích thước khối"
   }
 }

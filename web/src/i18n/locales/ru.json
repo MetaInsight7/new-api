@@ -8662,6 +8662,21 @@
     "A custom channel factor overrides the selected billing group, including an explicit value of 1.": "Пользовательский коэффициент канала переопределяет выбранную группу тарификации, включая явное значение 1.",
     "Scales cache-read tokens for billing, logs, and returned usage. Cache writes are unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "Корректирует токены чтения кэша в тарификации, журналах и возвращаемом usage. Запись в кэш не меняется; в usage Anthropic уменьшенная часть учитывается как обычный ввод.",
     "Cache token factor must be between 0 and 1": "Коэффициент токенов кэша должен быть от 0 до 1",
-    "Cache token factor is required in custom mode": "В пользовательском режиме требуется коэффициент токенов кэша"
+    "Cache token factor is required in custom mode": "В пользовательском режиме требуется коэффициент токенов кэша",
+    "Scales cache-read tokens for billing, logs, and returned usage. Cache writes remain unchanged.": "Корректирует токены чтения кэша для тарификации, журналов и возвращаемого usage. Запись в кэш не изменяется.",
+    "Claude/Anthropic requests, Realtime WebSocket, and audio accounting are not adjusted.": "Запросы Claude/Anthropic, Realtime WebSocket и учёт аудио не корректируются.",
+    "Cache token block size": "Размер блока токенов кэша",
+    "Exact token counting (1 token)": "Точный подсчёт (1 токен)",
+    "64-token blocks": "Блоки по 64 токена",
+    "128-token blocks": "Блоки по 128 токенов",
+    "256-token blocks": "Блоки по 256 токенов",
+    "Rounds adjusted cache reads down to this channel's native block size.": "Округляет скорректированное чтение кэша вниз до собственного размера блока канала.",
+    "Minimum cached tokens": "Минимум токенов кэша",
+    "Adjusted values below this threshold are reported as zero. Use 1024 for native OpenAI caching.": "Скорректированные значения ниже этого порога отображаются как ноль. Для нативного кэша OpenAI используйте 1024.",
+    "Scale cache-read tokens from 0 to 1 for billing, logs, and returned usage. A channel custom value overrides its group. Cache writes remain unchanged.": "Применяет коэффициент от 0 до 1 к токенам чтения кэша для тарификации, журналов и возвращаемого usage. Значение канала переопределяет группу. Запись в кэш не изменяется.",
+    "JSON map of billing group → cache-read token factor from 0 to 1. A channel custom value overrides this group value; omitted groups use 1. Billing, logs, and returned usage stay aligned while cache writes remain unchanged. Claude/Anthropic requests are excluded.": "JSON-объект, сопоставляющий группе тарификации коэффициент токенов чтения кэша от 0 до 1. Значение канала переопределяет группу; для пропущенных групп используется 1. Тарификация, журналы и возвращаемый usage согласованы, запись в кэш не изменяется. Запросы Claude/Anthropic исключены.",
+    "Cache token block size must be 1, 64, 128, or 256": "Размер блока токенов кэша должен быть равен 1, 64, 128 или 256",
+    "Minimum cached tokens must be a non-negative integer": "Минимум токенов кэша должен быть неотрицательным целым числом",
+    "Minimum cached tokens must be zero or a multiple of the block size": "Минимум токенов кэша должен быть равен нулю или быть кратным размеру блока"
   }
 }

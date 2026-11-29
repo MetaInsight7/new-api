@@ -43,8 +43,10 @@ type ChannelSettings struct {
 	TLSInsecureSkipVerify bool `json:"tls_insecure_skip_verify,omitempty"`
 	// RequestPlugins lists the request plugin instances the channel binds,
 	// by instance id, in run order.
-	RequestPlugins   []string `json:"request_plugins,omitempty"`
-	CacheTokenFactor *float64 `json:"cache_token_factor,omitempty"`
+	RequestPlugins      []string `json:"request_plugins,omitempty"`
+	CacheTokenFactor    *float64 `json:"cache_token_factor,omitempty"`
+	CacheTokenBlockSize int      `json:"cache_token_block_size,omitempty"`
+	CacheTokenMinimum   int      `json:"cache_token_minimum,omitempty"`
 }
 
 const (
@@ -137,13 +139,37 @@ func (s ChannelSettings) EffectiveCacheTokenFactor() float64 {
 	return *s.CacheTokenFactor
 }
 
-func (s ChannelSettings) ValidateCacheTokenFactor() error {
-	if s.CacheTokenFactor == nil {
-		return nil
+func (s ChannelSettings) EffectiveCacheTokenBlockSize() int {
+	switch s.CacheTokenBlockSize {
+	case 64, 128, 256:
+		return s.CacheTokenBlockSize
+	default:
+		return 1
 	}
-	factor := *s.CacheTokenFactor
-	if math.IsNaN(factor) || math.IsInf(factor, 0) || factor < 0 || factor > 1 {
-		return fmt.Errorf("cache_token_factor must be between 0 and 1")
+}
+
+func (s ChannelSettings) EffectiveCacheTokenMinimum() int {
+	return max(s.CacheTokenMinimum, 0)
+}
+
+func (s ChannelSettings) ValidateCacheTokenPolicy() error {
+	if s.CacheTokenFactor != nil {
+		factor := *s.CacheTokenFactor
+		if math.IsNaN(factor) || math.IsInf(factor, 0) || factor < 0 || factor > 1 {
+			return fmt.Errorf("cache_token_factor must be between 0 and 1")
+		}
+	}
+	switch s.CacheTokenBlockSize {
+	case 0, 1, 64, 128, 256:
+	default:
+		return fmt.Errorf("cache_token_block_size must be 1, 64, 128, or 256")
+	}
+	if s.CacheTokenMinimum < 0 {
+		return fmt.Errorf("cache_token_minimum must be non-negative")
+	}
+	blockSize := s.EffectiveCacheTokenBlockSize()
+	if s.CacheTokenMinimum > 0 && s.CacheTokenMinimum%blockSize != 0 {
+		return fmt.Errorf("cache_token_minimum must be divisible by cache_token_block_size")
 	}
 	return nil
 }

@@ -59,22 +59,35 @@ func TestAdvancedCustomValidateResponsesToChatConverterPath(t *testing.T) {
 	}
 }
 
-func TestChannelSettingsCacheTokenFactor(t *testing.T) {
+func TestChannelSettingsCacheTokenPolicy(t *testing.T) {
 	assert.Equal(t, 1.0, (ChannelSettings{}).EffectiveCacheTokenFactor())
+	assert.Equal(t, 1, (ChannelSettings{}).EffectiveCacheTokenBlockSize())
+	assert.Zero(t, (ChannelSettings{}).EffectiveCacheTokenMinimum())
 
 	zero := 0.0
 	settings := ChannelSettings{CacheTokenFactor: &zero}
-	require.NoError(t, settings.ValidateCacheTokenFactor())
+	require.NoError(t, settings.ValidateCacheTokenPolicy())
 	assert.Zero(t, settings.EffectiveCacheTokenFactor())
 
 	one := 1.0
-	require.NoError(t, (ChannelSettings{CacheTokenFactor: &one}).ValidateCacheTokenFactor())
+	require.NoError(t, (ChannelSettings{CacheTokenFactor: &one}).ValidateCacheTokenPolicy())
 
 	negative := -0.01
-	require.Error(t, (ChannelSettings{CacheTokenFactor: &negative}).ValidateCacheTokenFactor())
+	require.Error(t, (ChannelSettings{CacheTokenFactor: &negative}).ValidateCacheTokenPolicy())
 
 	aboveOne := 1.01
-	require.Error(t, (ChannelSettings{CacheTokenFactor: &aboveOne}).ValidateCacheTokenFactor())
+	require.Error(t, (ChannelSettings{CacheTokenFactor: &aboveOne}).ValidateCacheTokenPolicy())
+
+	for _, blockSize := range []int{1, 64, 128, 256} {
+		settings := ChannelSettings{CacheTokenBlockSize: blockSize, CacheTokenMinimum: blockSize * 8}
+		require.NoError(t, settings.ValidateCacheTokenPolicy())
+		assert.Equal(t, blockSize, settings.EffectiveCacheTokenBlockSize())
+		assert.Equal(t, blockSize*8, settings.EffectiveCacheTokenMinimum())
+	}
+
+	require.Error(t, (ChannelSettings{CacheTokenBlockSize: 32}).ValidateCacheTokenPolicy())
+	require.Error(t, (ChannelSettings{CacheTokenMinimum: -1}).ValidateCacheTokenPolicy())
+	require.Error(t, (ChannelSettings{CacheTokenBlockSize: 128, CacheTokenMinimum: 1000}).ValidateCacheTokenPolicy())
 }
 
 func TestAdvancedCustomValidateModelListRouteConstraints(t *testing.T) {

@@ -59,6 +59,8 @@ type ResponsesUsageInfo struct {
 
 type CacheTokenFactorPolicySnapshot struct {
 	EffectiveFactor float64
+	BlockSize       int
+	Minimum         int
 	Source          string
 	GroupFactor     *float64
 	ChannelFactor   *float64

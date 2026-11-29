@@ -1992,7 +1992,7 @@ test('turning on the upstream TLS verification skip saves it in the channel sett
   })
 })
 
-test('a custom cache factor defaults to an explicit one and overrides group inheritance', async () => {
+test('cache adjustment saves an explicit factor and channel alignment policy', async () => {
   const put = vi
     .spyOn(api, 'put')
     .mockResolvedValue({ data: { success: true } })
@@ -2012,12 +2012,29 @@ test('a custom cache factor defaults to an explicit one and overrides group inhe
   expect(
     screen.getByRole('spinbutton', { name: 'Cache token factor' })
   ).toHaveValue(1)
+  const blockSize = screen.getByRole('combobox', {
+    name: 'Cache token block size',
+  })
+  expect(blockSize).toHaveTextContent('Exact token counting (1 token)')
+  await user.click(blockSize)
+  await user.click(screen.getByRole('option', { name: '128-token blocks' }))
+  await user.clear(
+    screen.getByRole('spinbutton', { name: 'Minimum cached tokens' })
+  )
+  await user.type(
+    screen.getByRole('spinbutton', { name: 'Minimum cached tokens' }),
+    '1024'
+  )
   expect(routingTab).toHaveAccessibleName(/Configured/)
 
   await user.click(screen.getByRole('button', { name: 'Update Channel' }))
   await waitFor(() => expect(put).toHaveBeenCalled())
   const payload = put.mock.calls[0]?.[1] as { setting: string }
-  expect(JSON.parse(payload.setting)).toMatchObject({ cache_token_factor: 1 })
+  expect(JSON.parse(payload.setting)).toMatchObject({
+    cache_token_factor: 1,
+    cache_token_block_size: 128,
+    cache_token_minimum: 1024,
+  })
 })
 
 test('an invalid edit switches categories and replaces configured styling with the field error', async () => {

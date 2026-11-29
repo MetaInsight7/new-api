@@ -8662,6 +8662,21 @@
     "A custom channel factor overrides the selected billing group, including an explicit value of 1.": "Un facteur de canal personnalisé remplace celui du groupe de facturation sélectionné, y compris avec la valeur explicite 1.",
     "Scales cache-read tokens for billing, logs, and returned usage. Cache writes are unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "Ajuste les tokens lus du cache pour la facturation, les journaux et l’usage renvoyé. Les écritures de cache restent inchangées ; pour Anthropic, la réduction est reclassée en entrée ordinaire.",
     "Cache token factor must be between 0 and 1": "Le facteur de tokens en cache doit être compris entre 0 et 1",
-    "Cache token factor is required in custom mode": "Le facteur de tokens en cache est requis en mode personnalisé"
+    "Cache token factor is required in custom mode": "Le facteur de tokens en cache est requis en mode personnalisé",
+    "Scales cache-read tokens for billing, logs, and returned usage. Cache writes remain unchanged.": "Ajuste les tokens lus du cache pour la facturation, les journaux et l’usage renvoyé. Les écritures de cache restent inchangées.",
+    "Claude/Anthropic requests, Realtime WebSocket, and audio accounting are not adjusted.": "Les requêtes Claude/Anthropic, le WebSocket Realtime et la comptabilisation audio ne sont pas ajustés.",
+    "Cache token block size": "Taille des blocs de tokens en cache",
+    "Exact token counting (1 token)": "Comptage exact (1 token)",
+    "64-token blocks": "Blocs de 64 tokens",
+    "128-token blocks": "Blocs de 128 tokens",
+    "256-token blocks": "Blocs de 256 tokens",
+    "Rounds adjusted cache reads down to this channel's native block size.": "Arrondit les lectures de cache ajustées à la taille de bloc native inférieure de ce canal.",
+    "Minimum cached tokens": "Nombre minimal de tokens en cache",
+    "Adjusted values below this threshold are reported as zero. Use 1024 for native OpenAI caching.": "Les valeurs ajustées sous ce seuil sont déclarées à zéro. Utilisez 1024 pour le cache OpenAI natif.",
+    "Scale cache-read tokens from 0 to 1 for billing, logs, and returned usage. A channel custom value overrides its group. Cache writes remain unchanged.": "Applique un facteur de 0 à 1 aux tokens lus du cache pour la facturation, les journaux et l’usage renvoyé. La valeur du canal remplace celle du groupe. Les écritures de cache restent inchangées.",
+    "JSON map of billing group → cache-read token factor from 0 to 1. A channel custom value overrides this group value; omitted groups use 1. Billing, logs, and returned usage stay aligned while cache writes remain unchanged. Claude/Anthropic requests are excluded.": "Objet JSON associant chaque groupe de facturation à un facteur de tokens lus du cache entre 0 et 1. Une valeur de canal remplace celle du groupe ; les groupes omis utilisent 1. La facturation, les journaux et l’usage renvoyé restent cohérents, sans modifier les écritures de cache. Les requêtes Claude/Anthropic sont exclues.",
+    "Cache token block size must be 1, 64, 128, or 256": "La taille des blocs de cache doit être 1, 64, 128 ou 256",
+    "Minimum cached tokens must be a non-negative integer": "Le nombre minimal de tokens en cache doit être un entier positif ou nul",
+    "Minimum cached tokens must be zero or a multiple of the block size": "Le minimum de tokens en cache doit être zéro ou un multiple de la taille de bloc"
   }
 }

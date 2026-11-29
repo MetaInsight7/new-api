@@ -353,6 +353,8 @@ const SENSITIVE_FORM_FIELDS = [
   'tls_insecure_skip_verify',
   'cache_token_factor_mode',
   'cache_token_factor',
+  'cache_token_block_size',
+  'cache_token_minimum',
   'pass_through_body_enabled',
   'responses_websocket_enabled',
   'system_prompt',
@@ -686,6 +688,12 @@ export function ChannelMutateDrawer({
   const cacheTokenFactorModeOptions = [
     { value: 'inherit', label: t('Inherit billing group') },
     { value: 'custom', label: t('Custom channel factor') },
+  ]
+  const cacheTokenBlockSizeOptions = [
+    { value: '1', label: t('Exact token counting (1 token)') },
+    { value: '64', label: t('64-token blocks') },
+    { value: '128', label: t('128-token blocks') },
+    { value: '256', label: t('256-token blocks') },
   ]
   useEffect(() => {
     setCodexOAuthOpen(false)
@@ -2648,10 +2656,10 @@ export function ChannelMutateDrawer({
                 </FormControl>
                 <FormDescription>
                   {t(
-                    'Scales cache-read tokens for billing, logs, and returned usage. Cache writes are unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.'
+                    'Scales cache-read tokens for billing, logs, and returned usage. Cache writes remain unchanged.'
                   )}{' '}
                   {t(
-                    'Realtime WebSocket and audio accounting are not adjusted.'
+                    'Claude/Anthropic requests, Realtime WebSocket, and audio accounting are not adjusted.'
                   )}
                 </FormDescription>
                 <FormMessage />
@@ -2659,6 +2667,69 @@ export function ChannelMutateDrawer({
             )}
           />
         )}
+
+        <FormField
+          control={form.control}
+          name='cache_token_block_size'
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{t('Cache token block size')}</FormLabel>
+              <Select
+                items={cacheTokenBlockSizeOptions}
+                value={String(field.value ?? 1)}
+                onValueChange={(value) => field.onChange(Number(value))}
+              >
+                <FormControl>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                </FormControl>
+                <SelectContent alignItemWithTrigger={false}>
+                  <SelectGroup>
+                    {cacheTokenBlockSizeOptions.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <FormDescription>
+                {t(
+                  "Rounds adjusted cache reads down to this channel's native block size."
+                )}
+              </FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <FormField
+          control={form.control}
+          name='cache_token_minimum'
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{t('Minimum cached tokens')}</FormLabel>
+              <FormControl>
+                <Input
+                  type='number'
+                  min={0}
+                  step={form.getValues('cache_token_block_size') ?? 1}
+                  value={field.value ?? 0}
+                  onChange={(event) =>
+                    field.onChange(Number(event.target.value))
+                  }
+                />
+              </FormControl>
+              <FormDescription>
+                {t(
+                  'Adjusted values below this threshold are reported as zero. Use 1024 for native OpenAI caching.'
+                )}
+              </FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
       </fieldset>
     </div>
   )

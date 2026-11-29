@@ -58,9 +58,12 @@ describe('channel cache token factor', () => {
 
     expect(defaults.cache_token_factor_mode).toBe('inherit')
     expect(defaults.cache_token_factor).toBeUndefined()
-    expect(JSON.parse(buildSettingJSON(defaults))).not.toHaveProperty(
-      'cache_token_factor'
-    )
+    expect(defaults.cache_token_block_size).toBe(1)
+    expect(defaults.cache_token_minimum).toBe(0)
+    const setting = JSON.parse(buildSettingJSON(defaults))
+    expect(setting).not.toHaveProperty('cache_token_factor')
+    expect(setting).not.toHaveProperty('cache_token_block_size')
+    expect(setting).not.toHaveProperty('cache_token_minimum')
   })
 
   test('round-trips an explicit channel factor of one', () => {
@@ -92,6 +95,22 @@ describe('channel cache token factor', () => {
     ).not.toHaveProperty('cache_token_factor')
   })
 
+  test('round-trips channel block alignment while inheriting the group factor', () => {
+    const defaults = transformChannelToFormDefaults(
+      channelWithSetting(
+        '{"cache_token_block_size":128,"cache_token_minimum":1024}'
+      )
+    )
+
+    expect(defaults.cache_token_factor_mode).toBe('inherit')
+    expect(defaults.cache_token_block_size).toBe(128)
+    expect(defaults.cache_token_minimum).toBe(1024)
+    expect(JSON.parse(buildSettingJSON(defaults))).toMatchObject({
+      cache_token_block_size: 128,
+      cache_token_minimum: 1024,
+    })
+  })
+
   test('requires a custom value in the supported range', () => {
     const validBase = {
       ...CHANNEL_FORM_DEFAULT_VALUES,
@@ -117,6 +136,27 @@ describe('channel cache token factor', () => {
         ...validBase,
         cache_token_factor_mode: 'custom',
         cache_token_factor: 0.75,
+      }).success
+    ).toBe(true)
+
+    expect(
+      channelFormSchema.safeParse({
+        ...validBase,
+        cache_token_block_size: 32,
+      }).success
+    ).toBe(false)
+    expect(
+      channelFormSchema.safeParse({
+        ...validBase,
+        cache_token_block_size: 128,
+        cache_token_minimum: 1000,
+      }).success
+    ).toBe(false)
+    expect(
+      channelFormSchema.safeParse({
+        ...validBase,
+        cache_token_block_size: 256,
+        cache_token_minimum: 1024,
       }).success
     ).toBe(true)
   })

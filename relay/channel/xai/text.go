@@ -62,6 +62,11 @@ func xAIStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 		}
 
 		openaiResponse := streamResponseXAI2OpenAI(xAIResp, usage)
+		if openaiResponse.Usage != nil {
+			if adjustedUsage, changed := service.AdjustCacheTokensForOpenAIClient(info, openaiResponse.Usage); changed {
+				openaiResponse.Usage = adjustedUsage
+			}
+		}
 		_ = openai.ProcessStreamResponse(*openaiResponse, &responseTextBuilder, &toolCount)
 		if err := helper.ObjectData(c, openaiResponse); err != nil {
 			common.SysLog(err.Error())
@@ -98,6 +103,10 @@ func xAIHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response
 		xaiResponse.Usage.CompletionTokens = xaiResponse.Usage.TotalTokens - xaiResponse.Usage.PromptTokens
 		xaiResponse.Usage.CompletionTokenDetails.TextTokens = xaiResponse.Usage.CompletionTokens - xaiResponse.Usage.CompletionTokenDetails.ReasoningTokens
 	}
+	billingUsage := xaiResponse.Usage
+	if adjustedUsage, changed := service.AdjustCacheTokensForOpenAIClient(info, xaiResponse.Usage); changed {
+		xaiResponse.Usage = adjustedUsage
+	}
 
 	// new body
 	encodeJson, err := common.Marshal(xaiResponse)
@@ -107,5 +116,5 @@ func xAIHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response
 
 	service.IOCopyBytesGracefully(c, resp, encodeJson)
 
-	return xaiResponse.Usage, nil
+	return billingUsage, nil
 }

@@ -1569,7 +1569,7 @@ func (channel *Channel) ValidateSettings() error {
 	if err := channelParams.ValidateHTTPTransport(); err != nil {
 		return err
 	}
-	if err := channelParams.ValidateCacheTokenFactor(); err != nil {
+	if err := channelParams.ValidateCacheTokenPolicy(); err != nil {
 		return err
 	}
 	if channel.Type == constant.ChannelTypeCodex {
