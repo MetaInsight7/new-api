@@ -123,6 +123,79 @@ func TestApplyCacheTokenBillingFactorSkipsAnthropicCacheRead(t *testing.T) {
 	assert.Nil(t, adjustment)
 }
 
+func TestApplyCacheTokenBillingFactorSkipsLegacyClaudeDerivedUsage(t *testing.T) {
+	setCacheTokenFactorsForTest(t, `{"vip":0.5}`)
+	usage := &dto.Usage{
+		PromptTokens:     62,
+		CompletionTokens: 95,
+		PromptTokensDetails: dto.InputTokenDetails{
+			CachedTokens: 3544,
+		},
+		ClaudeCacheCreation5mTokens: 586,
+	}
+	info := &relaycommon.RelayInfo{
+		UsingGroup:      "vip",
+		RelayFormat:     relaytypes.RelayFormatOpenAI,
+		OriginModelName: "legacy-model-alias",
+	}
+
+	adjusted, adjustment := applyCacheTokenBillingFactor(info, usage)
+
+	assert.Same(t, usage, adjusted)
+	assert.Nil(t, adjustment)
+}
+
+func TestCacheTokenFactorSkipsClaudeModelsOnOpenAICompatibleChannels(t *testing.T) {
+	setCacheTokenFactorsForTest(t, `{"vip":0.5}`)
+	usage := &dto.Usage{PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 600}}
+
+	tests := []struct {
+		name string
+		info *relaycommon.RelayInfo
+	}{
+		{
+			name: "origin model",
+			info: &relaycommon.RelayInfo{
+				UsingGroup:      "vip",
+				RelayFormat:     relaytypes.RelayFormatOpenAI,
+				OriginModelName: "anthropic/claude-sonnet-4-6",
+			},
+		},
+		{
+			name: "mapped upstream model",
+			info: &relaycommon.RelayInfo{
+				UsingGroup:      "vip",
+				RelayFormat:     relaytypes.RelayFormatOpenAI,
+				OriginModelName: "private-model-alias",
+				ChannelMeta: &relaycommon.ChannelMeta{
+					UpstreamModelName: "claude-opus-4-6",
+				},
+			},
+		},
+		{
+			name: "Bedrock-style mapped upstream model",
+			info: &relaycommon.RelayInfo{
+				UsingGroup:      "vip",
+				RelayFormat:     relaytypes.RelayFormatOpenAI,
+				OriginModelName: "private-model-alias",
+				ChannelMeta: &relaycommon.ChannelMeta{
+					UpstreamModelName: "us.anthropic.claude-sonnet-4-6-v1:0",
+				},
+			},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			adjusted, adjustment := applyCacheTokenBillingFactor(test.info, usage)
+
+			assert.False(t, CacheTokenAdjustmentEnabled(test.info))
+			assert.Same(t, usage, adjusted)
+			assert.Nil(t, adjustment)
+		})
+	}
+}
+
 func TestApplyCacheTokenBillingFactorUsesChannelAlignmentPolicy(t *testing.T) {
 	setCacheTokenFactorsForTest(t, `{"vip":0.95}`)
 	info := &relaycommon.RelayInfo{
@@ -181,6 +254,41 @@ func TestCacheTokenAlignmentKeepsCachedTokenDetailsConsistent(t *testing.T) {
 	assert.Equal(t, 3840, adjusted.PromptTokensDetails.CachedTokens)
 	assert.Equal(t, 3840, *adjusted.PromptTokensDetails.CachedTokensDetails.TextTokens+*adjusted.PromptTokensDetails.CachedTokensDetails.ImageTokens)
 	assert.Equal(t, 4096, usage.PromptTokensDetails.CachedTokens)
+}
+
+func TestCacheTokenAlignmentNeverIncreasesCachedTokenDetails(t *testing.T) {
+	factor := 0.991
+	textTokens := 50
+	imageTokens := 50
+	audioTokens := 1
+	usage := &dto.Usage{PromptTokensDetails: dto.InputTokenDetails{
+		CachedTokens: 101,
+		CachedTokensDetails: &dto.CachedTokenDetails{
+			TextTokens:  &textTokens,
+			ImageTokens: &imageTokens,
+			AudioTokens: &audioTokens,
+		},
+	}}
+	info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{ChannelSetting: dto.ChannelSettings{
+		CacheTokenFactor: &factor,
+	}}}
+
+	adjusted, changed := AdjustCacheTokensForOpenAIClient(info, usage)
+
+	require.True(t, changed)
+	details := adjusted.PromptTokensDetails.CachedTokensDetails
+	require.NotNil(t, details)
+	require.NotNil(t, details.TextTokens)
+	require.NotNil(t, details.ImageTokens)
+	require.NotNil(t, details.AudioTokens)
+	assert.Equal(t, 100, adjusted.PromptTokensDetails.CachedTokens)
+	assert.Equal(t, 50, *details.TextTokens)
+	assert.Equal(t, 49, *details.ImageTokens)
+	assert.Equal(t, 1, *details.AudioTokens)
+	assert.Equal(t, 100, *details.TextTokens+*details.ImageTokens+*details.AudioTokens)
+	assert.Equal(t, 50, textTokens)
+	assert.Equal(t, 50, imageTokens)
+	assert.Equal(t, 1, audioTokens)
 }
 
 func TestClientUsageAdjustmentsPreserveRawUsageAndAreIdempotent(t *testing.T) {

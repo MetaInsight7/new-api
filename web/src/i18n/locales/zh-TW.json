@@ -8660,7 +8660,6 @@
     "Inherit billing group": "繼承計費分組",
     "Custom channel factor": "自訂渠道係數",
     "A custom channel factor overrides the selected billing group, including an explicit value of 1.": "自訂渠道係數會覆蓋所選計費分組，包括明確設定為 1。",
-    "Scales cache-read tokens for billing, logs, and returned usage. Cache writes are unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "調整計費、日誌和回傳用量中的快取讀取 Token。快取寫入不變；Anthropic 用量會將減少的快取讀取量歸入一般輸入。",
     "Cache token factor must be between 0 and 1": "快取 Token 係數必須介於 0 和 1 之間",
     "Cache token factor is required in custom mode": "自訂模式必須填寫快取 Token 係數",
     "Scales cache-read tokens for billing, logs, and returned usage. Cache writes remain unchanged.": "調整計費、日誌與回傳用量中的快取讀取 Token。快取寫入保持不變。",

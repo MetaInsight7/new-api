@@ -8660,7 +8660,6 @@
     "Inherit billing group": "继承计费分组",
     "Custom channel factor": "自定义渠道系数",
     "A custom channel factor overrides the selected billing group, including an explicit value of 1.": "自定义渠道系数会覆盖所选计费分组，包括显式设置为 1。",
-    "Scales cache-read tokens for billing, logs, and returned usage. Cache writes are unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "调整计费、日志和返回用量中的缓存读取 Token。缓存写入不变；Anthropic 用量会将减少的缓存读取量归入普通输入。",
     "Cache token factor must be between 0 and 1": "缓存 Token 系数必须在 0 到 1 之间",
     "Cache token factor is required in custom mode": "自定义模式必须填写缓存 Token 系数",
     "Scales cache-read tokens for billing, logs, and returned usage. Cache writes remain unchanged.": "调整计费、日志和返回用量中的缓存读取 Token。缓存写入保持不变。",

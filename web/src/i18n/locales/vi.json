@@ -8660,7 +8660,6 @@
     "Inherit billing group": "Kế thừa nhóm tính phí",
     "Custom channel factor": "Hệ số kênh tùy chỉnh",
     "A custom channel factor overrides the selected billing group, including an explicit value of 1.": "Hệ số kênh tùy chỉnh ghi đè nhóm tính phí đã chọn, kể cả khi đặt rõ giá trị 1.",
-    "Scales cache-read tokens for billing, logs, and returned usage. Cache writes are unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "Điều chỉnh token đọc bộ nhớ đệm trong tính phí, nhật ký và usage trả về. Token ghi bộ nhớ đệm không đổi; usage Anthropic chuyển phần bị giảm thành đầu vào thông thường.",
     "Cache token factor must be between 0 and 1": "Hệ số token bộ nhớ đệm phải nằm trong khoảng 0 đến 1",
     "Cache token factor is required in custom mode": "Chế độ tùy chỉnh yêu cầu hệ số token bộ nhớ đệm",
     "Scales cache-read tokens for billing, logs, and returned usage. Cache writes remain unchanged.": "Điều chỉnh token đọc bộ nhớ đệm trong tính phí, nhật ký và usage trả về. Token ghi bộ nhớ đệm không thay đổi.",

@@ -128,6 +128,13 @@ describe('channel cache token factor', () => {
       channelFormSchema.safeParse({
         ...validBase,
         cache_token_factor_mode: 'custom',
+        cache_token_factor: null,
+      }).success
+    ).toBe(false)
+    expect(
+      channelFormSchema.safeParse({
+        ...validBase,
+        cache_token_factor_mode: 'custom',
         cache_token_factor: 1.01,
       }).success
     ).toBe(false)
@@ -157,6 +164,12 @@ describe('channel cache token factor', () => {
         ...validBase,
         cache_token_block_size: 256,
         cache_token_minimum: 1024,
+      }).success
+    ).toBe(true)
+    expect(
+      channelFormSchema.safeParse({
+        ...validBase,
+        cache_token_minimum: null,
       }).success
     ).toBe(true)
   })

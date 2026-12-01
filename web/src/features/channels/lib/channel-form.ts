@@ -44,6 +44,8 @@ import {
 import { readTaskExtendPluginKeys } from './channel-plugin-extensions'
 import { supportsResponsesWebSocket } from './responses-websocket'
 
+export const CACHE_TOKEN_BLOCK_SIZES = [1, 64, 128, 256] as const
+
 // ============================================================================
 // Form Validation Schema
 // ============================================================================
@@ -286,12 +288,14 @@ export const channelFormSchema = z
       .number()
       .min(0, 'Cache token factor must be between 0 and 1')
       .max(1, 'Cache token factor must be between 0 and 1')
+      .nullable()
       .optional(),
     cache_token_block_size: z
       .number()
       .int('Cache token block size must be 1, 64, 128, or 256')
       .refine(
-        (value) => [1, 64, 128, 256].includes(value),
+        (value) =>
+          CACHE_TOKEN_BLOCK_SIZES.some((blockSize) => blockSize === value),
         'Cache token block size must be 1, 64, 128, or 256'
       )
       .optional(),
@@ -299,6 +303,7 @@ export const channelFormSchema = z
       .number()
       .int('Minimum cached tokens must be a non-negative integer')
       .min(0, 'Minimum cached tokens must be a non-negative integer')
+      .nullable()
       .optional(),
     pass_through_body_enabled: z.boolean().optional(),
     responses_websocket_enabled: z.boolean().optional(),
@@ -465,7 +470,7 @@ export const channelFormSchema = z
     }
     if (
       data.cache_token_factor_mode === 'custom' &&
-      data.cache_token_factor === undefined
+      data.cache_token_factor == null
     ) {
       addRequiredIssue(
         ctx,
@@ -833,7 +838,7 @@ export function buildSettingJSON(formData: ChannelFormValues): string {
   }
   if (
     formData.cache_token_factor_mode === 'custom' &&
-    formData.cache_token_factor !== undefined
+    formData.cache_token_factor != null
   ) {
     settingObj.cache_token_factor = formData.cache_token_factor
   }

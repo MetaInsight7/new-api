@@ -3,6 +3,7 @@ package service
 import (
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 
 	"github.com/MoeForge/moego/ojson"
@@ -50,7 +51,7 @@ func resolveCacheTokenPolicy(relayInfo *relaycommon.RelayInfo) cacheTokenPolicy 
 		blockSize: 1,
 		source:    cacheTokenFactorSourceDefault,
 	}
-	if relayInfo == nil || cacheTokenFactorDisabledForClaudeProtocol(relayInfo) {
+	if relayInfo == nil || cacheTokenFactorDisabledForClaudeRequest(relayInfo) {
 		return policy
 	}
 	if relayInfo.ChannelMeta != nil && relayInfo.CacheTokenPolicy != nil {
@@ -104,17 +105,28 @@ func CacheTokenAdjustmentEnabled(relayInfo *relaycommon.RelayInfo) bool {
 	return !resolveCacheTokenPolicy(relayInfo).isIdentity()
 }
 
-func cacheTokenFactorDisabledForClaudeProtocol(relayInfo *relaycommon.RelayInfo) bool {
-	return relayInfo != nil && (relayInfo.RelayFormat == relaytypes.RelayFormatClaude ||
-		relayInfo.GetFinalRequestRelayFormat() == relaytypes.RelayFormatClaude)
+func cacheTokenFactorDisabledForClaudeRequest(relayInfo *relaycommon.RelayInfo) bool {
+	if relayInfo == nil {
+		return false
+	}
+	if relayInfo.RelayFormat == relaytypes.RelayFormatClaude ||
+		relayInfo.GetFinalRequestRelayFormat() == relaytypes.RelayFormatClaude {
+		return true
+	}
+	return isClaudeModelName(relayInfo.OriginModelName) || isClaudeModelName(relayInfo.GetUpstreamModelName())
+}
+
+func isClaudeModelName(modelName string) bool {
+	return strings.Contains(strings.ToLower(modelName), "claude")
 }
 
 func cacheTokenFactorDisabledForUsage(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) bool {
-	disabledForProtocol := cacheTokenFactorDisabledForClaudeProtocol(relayInfo)
-	if disabledForProtocol || usage == nil {
-		return disabledForProtocol
+	disabledForRequest := cacheTokenFactorDisabledForClaudeRequest(relayInfo)
+	if disabledForRequest || usage == nil {
+		return disabledForRequest
 	}
-	if strings.EqualFold(usage.UsageSemantic, dto.BillingUsageSemanticAnthropic) {
+	if isLegacyClaudeDerivedOpenAIUsage(relayInfo, usage) ||
+		strings.EqualFold(usage.UsageSemantic, dto.BillingUsageSemanticAnthropic) {
 		return true
 	}
 	return billingUsageUsesAnthropicSemantics(usage.BillingUsage)
@@ -151,7 +163,7 @@ func AdjustCacheTokensForOpenAIClient(relayInfo *relaycommon.RelayInfo, usage *d
 }
 
 func AdjustCacheTokensForGeminiClient(relayInfo *relaycommon.RelayInfo, usage *dto.GeminiUsageMetadata) (*dto.GeminiUsageMetadata, bool) {
-	if cacheTokenFactorDisabledForClaudeProtocol(relayInfo) || usage != nil && billingUsageUsesAnthropicSemantics(usage.BillingUsage) {
+	if cacheTokenFactorDisabledForClaudeRequest(relayInfo) || usage != nil && billingUsageUsesAnthropicSemantics(usage.BillingUsage) {
 		return usage, false
 	}
 	policy := resolveCacheTokenPolicy(relayInfo)
@@ -343,7 +355,7 @@ func adjustResponsesStreamResponseForClient(relayInfo *relaycommon.RelayInfo, re
 
 func adjustBillingUsage(relayInfo *relaycommon.RelayInfo, policy cacheTokenPolicy, usage *dto.BillingUsage) (*dto.BillingUsage, bool) {
 	if usage == nil || usage.CacheTokenFactorApplied || policy.isIdentity() ||
-		cacheTokenFactorDisabledForClaudeProtocol(relayInfo) || billingUsageUsesAnthropicSemantics(usage) {
+		cacheTokenFactorDisabledForClaudeRequest(relayInfo) || billingUsageUsesAnthropicSemantics(usage) {
 		return usage, false
 	}
 
@@ -497,35 +509,73 @@ func scaleInputCachedTokens(details *dto.InputTokenDetails, policy cacheTokenPol
 }
 
 func scaleCachedTokenDetails(details *dto.CachedTokenDetails, reportedTotal, adjustedTotal int, policy cacheTokenPolicy) {
+	type allocation struct {
+		value     *int
+		reported  int
+		remainder decimal.Decimal
+	}
+
 	values := []*int{details.TextTokens, details.ImageTokens, details.AudioTokens}
-	reportedDetailTotal := 0
-	positiveValues := make([]*int, 0, len(values))
+	allocations := make([]allocation, 0, len(values))
+	remainingReported := reportedTotal
+	detailsMatchTotal := reportedTotal > 0
 	for _, value := range values {
 		if value == nil || *value <= 0 {
 			continue
 		}
-		reportedDetailTotal += *value
-		positiveValues = append(positiveValues, value)
+		allocations = append(allocations, allocation{value: value, reported: *value})
+		if detailsMatchTotal {
+			if *value > remainingReported {
+				detailsMatchTotal = false
+			} else {
+				remainingReported -= *value
+			}
+		}
 	}
 	if reportedTotal <= 0 {
-		for _, value := range positiveValues {
-			*value = scaleCacheTokenCount(*value, policy)
+		for _, item := range allocations {
+			*item.value = scaleCacheTokenCount(item.reported, policy)
 		}
 		return
 	}
+	detailsMatchTotal = detailsMatchTotal && remainingReported == 0
 
-	adjustedDetailTotal := 0
-	for index, value := range positiveValues {
-		if reportedDetailTotal == reportedTotal && index == len(positiveValues)-1 {
-			*value = max(adjustedTotal-adjustedDetailTotal, 0)
-			continue
-		}
-		scaled := decimal.NewFromInt(int64(*value)).
+	adjustedDetailTotal := int64(0)
+	for index := range allocations {
+		item := &allocations[index]
+		exact := decimal.NewFromInt(int64(item.reported)).
 			Mul(decimal.NewFromInt(int64(adjustedTotal))).
-			Div(decimal.NewFromInt(int64(reportedTotal))).
-			Floor()
-		*value = common.QuotaFromDecimal(scaled)
-		adjustedDetailTotal += *value
+			Div(decimal.NewFromInt(int64(reportedTotal)))
+		scaled := min(common.QuotaFromDecimal(exact.Floor()), item.reported)
+		*item.value = scaled
+		item.remainder = exact.Sub(decimal.NewFromInt(int64(scaled)))
+		adjustedDetailTotal += int64(scaled)
+	}
+	if !detailsMatchTotal {
+		return
+	}
+
+	remaining := int64(adjustedTotal) - adjustedDetailTotal
+	sort.SliceStable(allocations, func(left, right int) bool {
+		return allocations[left].remainder.GreaterThan(allocations[right].remainder)
+	})
+	for remaining > 0 {
+		progressed := false
+		for index := range allocations {
+			item := &allocations[index]
+			if *item.value >= item.reported {
+				continue
+			}
+			(*item.value)++
+			remaining--
+			progressed = true
+			if remaining == 0 {
+				break
+			}
+		}
+		if !progressed {
+			break
+		}
 	}
 }
 

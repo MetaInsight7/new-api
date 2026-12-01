@@ -175,6 +175,7 @@ import {
 } from '../../hooks/use-redirect-panel-placement'
 import {
   CHANNEL_FORM_DEFAULT_VALUES,
+  CACHE_TOKEN_BLOCK_SIZES,
   CHANNEL_TYPE_ADVANCED_CUSTOM,
   channelFormSchema,
   channelsQueryKeys,
@@ -685,16 +686,25 @@ export function ChannelMutateDrawer({
   const currentAdvancedCustom = formValues.advanced_custom
   const currentHeaderOverride = formValues.header_override
   const currentProxy = formValues.proxy
-  const cacheTokenFactorModeOptions = [
-    { value: 'inherit', label: t('Inherit billing group') },
-    { value: 'custom', label: t('Custom channel factor') },
-  ]
-  const cacheTokenBlockSizeOptions = [
-    { value: '1', label: t('Exact token counting (1 token)') },
-    { value: '64', label: t('64-token blocks') },
-    { value: '128', label: t('128-token blocks') },
-    { value: '256', label: t('256-token blocks') },
-  ]
+  const cacheTokenFactorModeOptions = useMemo(
+    () => [
+      { value: 'inherit', label: t('Inherit billing group') },
+      { value: 'custom', label: t('Custom channel factor') },
+    ],
+    [t]
+  )
+  const cacheTokenBlockSizeOptions = useMemo(() => {
+    const labels = {
+      1: t('Exact token counting (1 token)'),
+      64: t('64-token blocks'),
+      128: t('128-token blocks'),
+      256: t('256-token blocks'),
+    } satisfies Record<(typeof CACHE_TOKEN_BLOCK_SIZES)[number], string>
+    return CACHE_TOKEN_BLOCK_SIZES.map((blockSize) => ({
+      value: String(blockSize),
+      label: labels[blockSize],
+    }))
+  }, [t])
   useEffect(() => {
     setCodexOAuthOpen(false)
   }, [open, channelId, currentType])
@@ -2600,7 +2610,7 @@ export function ChannelMutateDrawer({
                   field.onChange(value)
                   if (
                     value === 'custom' &&
-                    form.getValues('cache_token_factor') === undefined
+                    form.getValues('cache_token_factor') == null
                   ) {
                     form.setValue('cache_token_factor', 1, {
                       shouldDirty: true,
@@ -2650,7 +2660,7 @@ export function ChannelMutateDrawer({
                     value={field.value ?? ''}
                     onChange={(event) => {
                       const value = event.target.value
-                      field.onChange(value === '' ? undefined : Number(value))
+                      field.onChange(value === '' ? null : Number(value))
                     }}
                   />
                 </FormControl>
@@ -2714,11 +2724,12 @@ export function ChannelMutateDrawer({
                 <Input
                   type='number'
                   min={0}
-                  step={form.getValues('cache_token_block_size') ?? 1}
-                  value={field.value ?? 0}
-                  onChange={(event) =>
-                    field.onChange(Number(event.target.value))
-                  }
+                  step={formValues.cache_token_block_size ?? 1}
+                  value={field.value ?? ''}
+                  onChange={(event) => {
+                    const value = event.target.value
+                    field.onChange(value === '' ? null : Number(value))
+                  }}
                 />
               </FormControl>
               <FormDescription>

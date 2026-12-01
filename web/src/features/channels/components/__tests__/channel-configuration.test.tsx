@@ -2009,22 +2009,25 @@ test('cache adjustment saves an explicit factor and channel alignment policy', a
     screen.getByRole('option', { name: 'Custom channel factor' })
   )
 
-  expect(
-    screen.getByRole('spinbutton', { name: 'Cache token factor' })
-  ).toHaveValue(1)
+  const cacheTokenFactor = screen.getByRole('spinbutton', {
+    name: 'Cache token factor',
+  })
+  expect(cacheTokenFactor).toHaveValue(1)
+  await user.clear(cacheTokenFactor)
+  expect(cacheTokenFactor).toHaveValue(null)
+  await user.type(cacheTokenFactor, '1')
   const blockSize = screen.getByRole('combobox', {
     name: 'Cache token block size',
   })
   expect(blockSize).toHaveTextContent('Exact token counting (1 token)')
   await user.click(blockSize)
   await user.click(screen.getByRole('option', { name: '128-token blocks' }))
-  await user.clear(
-    screen.getByRole('spinbutton', { name: 'Minimum cached tokens' })
-  )
-  await user.type(
-    screen.getByRole('spinbutton', { name: 'Minimum cached tokens' }),
-    '1024'
-  )
+  const minimumCachedTokens = screen.getByRole('spinbutton', {
+    name: 'Minimum cached tokens',
+  })
+  await user.clear(minimumCachedTokens)
+  expect(minimumCachedTokens).toHaveValue(null)
+  await user.type(minimumCachedTokens, '1024')
   expect(routingTab).toHaveAccessibleName(/Configured/)
 
   await user.click(screen.getByRole('button', { name: 'Update Channel' }))

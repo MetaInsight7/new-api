@@ -8660,7 +8660,6 @@
     "Inherit billing group": "Наследовать группу тарификации",
     "Custom channel factor": "Пользовательский коэффициент канала",
     "A custom channel factor overrides the selected billing group, including an explicit value of 1.": "Пользовательский коэффициент канала переопределяет выбранную группу тарификации, включая явное значение 1.",
-    "Scales cache-read tokens for billing, logs, and returned usage. Cache writes are unchanged; Anthropic usage reclassifies the reduced cache reads as ordinary input.": "Корректирует токены чтения кэша в тарификации, журналах и возвращаемом usage. Запись в кэш не меняется; в usage Anthropic уменьшенная часть учитывается как обычный ввод.",
     "Cache token factor must be between 0 and 1": "Коэффициент токенов кэша должен быть от 0 до 1",
     "Cache token factor is required in custom mode": "В пользовательском режиме требуется коэффициент токенов кэша",
     "Scales cache-read tokens for billing, logs, and returned usage. Cache writes remain unchanged.": "Корректирует токены чтения кэша для тарификации, журналов и возвращаемого usage. Запись в кэш не изменяется.",
