@@ -33,7 +33,7 @@ function makeLog(other: LogOtherData): UsageLog {
     content: '',
     username: 'user',
     token_name: 'token',
-    model_name: 'claude-test',
+    model_name: 'deepseek-test',
     quota: 5000,
     prompt_tokens: 1000,
     completion_tokens: 100,
@@ -70,10 +70,19 @@ function renderDetails(isAdmin: boolean): void {
           admin_info: {
             user_agent: 'test-client/1.0',
             request_body_size: 2048,
+            cache_token_adjustment: {
+              reported_tokens: 600,
+              billed_tokens: 300,
+              block_size: 1,
+              minimum: 0,
+              source: 'channel',
+              channel_factor: 0.5,
+              effective_factor: 0.5,
+            },
           },
           cache_tokens: 300,
-          cache_creation_tokens: 200,
-          claude: true,
+          cache_creation_tokens: 0,
+          claude: false,
         })}
         isAdmin={isAdmin}
         isRoot={false}
@@ -90,7 +99,7 @@ afterEach(() => {
 })
 
 describe('usage log admin request metadata', () => {
-  test('shows request metadata and Claude cache hit rate to admins', () => {
+  test('shows adjusted and actual cache hit rates to admins', () => {
     renderDetails(true)
 
     expect(screen.getByText('User Agent')).toBeInTheDocument()
@@ -98,7 +107,9 @@ describe('usage log admin request metadata', () => {
     expect(screen.getByText('Request Body Size')).toBeInTheDocument()
     expect(screen.getByText('2.0 KB')).toBeInTheDocument()
     expect(screen.getByText('Cache Hit Rate')).toBeInTheDocument()
-    expect(screen.getByText('20.0%')).toBeInTheDocument()
+    expect(screen.getByText('30.0%')).toBeInTheDocument()
+    expect(screen.getByText('Actual Cache Hit Rate')).toBeInTheDocument()
+    expect(screen.getByText('60.0%')).toBeInTheDocument()
   })
 
   test('keeps admin request metadata hidden from regular users', () => {
@@ -109,6 +120,8 @@ describe('usage log admin request metadata', () => {
     expect(screen.queryByText('Request Body Size')).toBeNull()
     expect(screen.queryByText('2.0 KB')).toBeNull()
     expect(screen.queryByText('Cache Hit Rate')).toBeNull()
-    expect(screen.queryByText('20.0%')).toBeNull()
+    expect(screen.queryByText('30.0%')).toBeNull()
+    expect(screen.queryByText('Actual Cache Hit Rate')).toBeNull()
+    expect(screen.queryByText('60.0%')).toBeNull()
   })
 })

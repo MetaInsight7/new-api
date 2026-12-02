@@ -7677,6 +7677,7 @@
     "User {{id}}": "用户 {{id}}",
     "User Agent": "用户代理",
     "Cache Hit Rate": "缓存命中率",
+    "Actual Cache Hit Rate": "实际缓存命中率",
     "User Agreement": "用户协议",
     "User Analytics": "用户统计",
     "User Consumption Ranking": "用户消耗排行",

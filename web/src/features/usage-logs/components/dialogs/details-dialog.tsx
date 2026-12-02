@@ -670,6 +670,12 @@ export function DetailsDialog(props: DetailsDialogProps) {
   const channelChain =
     useChannel && useChannel.length > 0 ? useChannel.join(' → ') : undefined
   const cacheHitRate = getCacheHitRate(props.log, other ?? {})
+  const reportedCacheTokens =
+    other?.admin_info?.cache_token_adjustment?.reported_tokens
+  const actualCacheHitRate =
+    props.isAdmin && reportedCacheTokens != null
+      ? getCacheHitRate(props.log, other ?? {}, reportedCacheTokens)
+      : null
   const reasoningEffortVariant = getReasoningEffortVariant(
     other?.reasoning_effort
   )
@@ -763,6 +769,14 @@ export function DetailsDialog(props: DetailsDialogProps) {
             <DetailRow
               label={t('Cache Hit Rate')}
               value={`${cacheHitRate.toFixed(1)}%`}
+              mono
+            />
+          )}
+
+          {actualCacheHitRate != null && (
+            <DetailRow
+              label={t('Actual Cache Hit Rate')}
+              value={`${actualCacheHitRate.toFixed(1)}%`}
               mono
             />
           )}

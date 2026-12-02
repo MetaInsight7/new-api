@@ -273,6 +273,17 @@ export type RequestPluginAdminStep = {
   findings?: { rule: string; category?: string; count: number }[]
 }
 
+export interface CacheTokenAdjustmentInfo {
+  reported_tokens?: number
+  billed_tokens?: number
+  block_size?: number
+  minimum?: number
+  source?: string
+  group_factor?: number | null
+  channel_factor?: number | null
+  effective_factor?: number
+}
+
 export interface LogOtherData {
   // New sensitive-word logs keep privileged details under keyword_filter; the
   // top-level fields remain readable for historical administrator records.
@@ -287,6 +298,7 @@ export interface LogOtherData {
     use_channel?: number[]
     local_count_tokens?: boolean
     usage_billing_path?: UsageBillingPath | string
+    cache_token_adjustment?: CacheTokenAdjustmentInfo
     channel_affinity?: ChannelAffinityInfo
     user_agent?: string
     request_body_size?: number

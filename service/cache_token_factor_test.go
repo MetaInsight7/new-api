@@ -123,6 +123,63 @@ func TestApplyCacheTokenBillingFactorSkipsAnthropicCacheRead(t *testing.T) {
 	assert.Nil(t, adjustment)
 }
 
+func TestApplyCacheTokenBillingFactorAllowsNonClaudeMessagesConvertedToOpenAI(t *testing.T) {
+	factor := 0.5
+	info := &relaycommon.RelayInfo{
+		RelayFormat:            relaytypes.RelayFormatClaude,
+		RequestConversionChain: []relaytypes.RelayFormat{relaytypes.RelayFormatClaude, relaytypes.RelayFormatOpenAI},
+		OriginModelName:        "deepseek-v4-1-flash-1017",
+		ChannelMeta: &relaycommon.ChannelMeta{
+			UpstreamModelName: "deepseek-v4-1-flash-261017",
+			ChannelSetting:    dto.ChannelSettings{CacheTokenFactor: &factor},
+		},
+	}
+	usage := &dto.Usage{
+		PromptTokens:        1000,
+		CompletionTokens:    10,
+		TotalTokens:         1010,
+		PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 600},
+	}
+
+	adjusted, adjustment := applyCacheTokenBillingFactor(info, usage)
+
+	require.NotNil(t, adjustment)
+	assert.True(t, CacheTokenAdjustmentEnabled(info))
+	assert.Equal(t, 300, adjusted.PromptTokensDetails.CachedTokens)
+	assert.Equal(t, 1000, adjusted.PromptTokens)
+	assert.Equal(t, 600, usage.PromptTokensDetails.CachedTokens)
+}
+
+func TestAdjustCacheTokensForClientResponseSkipsAnthropicClaudeUsage(t *testing.T) {
+	factor := 0.5
+	info := &relaycommon.RelayInfo{
+		RelayFormat:            relaytypes.RelayFormatClaude,
+		RequestConversionChain: []relaytypes.RelayFormat{relaytypes.RelayFormatClaude, relaytypes.RelayFormatOpenAI},
+		OriginModelName:        "private-model-alias",
+		ChannelMeta: &relaycommon.ChannelMeta{
+			UpstreamModelName: "private-upstream-alias",
+			ChannelSetting:    dto.ChannelSettings{CacheTokenFactor: &factor},
+		},
+	}
+	usage := &dto.ClaudeUsage{InputTokens: 400, CacheReadInputTokens: 600, OutputTokens: 10}
+	usage.BillingUsage = dto.NewClaudeMessagesBillingUsage(usage)
+	response := &dto.ClaudeResponse{Type: "message", Usage: usage}
+
+	adjusted := AdjustCacheTokensForClientResponse(info, response)
+
+	clientResponse, ok := adjusted.(*dto.ClaudeResponse)
+	require.True(t, ok)
+	require.NotSame(t, response, clientResponse)
+	require.NotNil(t, clientResponse.Usage)
+	assert.Nil(t, clientResponse.Usage.BillingUsage)
+	require.NotNil(t, response.Usage.BillingUsage)
+	assert.Equal(t, 600, response.Usage.CacheReadInputTokens)
+	assert.Equal(t, 400, response.Usage.InputTokens)
+	wire, err := common.Marshal(clientResponse)
+	require.NoError(t, err)
+	assert.NotContains(t, string(wire), `"billing_usage"`)
+}
+
 func TestApplyCacheTokenBillingFactorSkipsLegacyClaudeDerivedUsage(t *testing.T) {
 	setCacheTokenFactorsForTest(t, `{"vip":0.5}`)
 	usage := &dto.Usage{

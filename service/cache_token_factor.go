@@ -51,7 +51,7 @@ func resolveCacheTokenPolicy(relayInfo *relaycommon.RelayInfo) cacheTokenPolicy 
 		blockSize: 1,
 		source:    cacheTokenFactorSourceDefault,
 	}
-	if relayInfo == nil || cacheTokenFactorDisabledForClaudeRequest(relayInfo) {
+	if relayInfo == nil || cacheTokenFactorDisabledForRequest(relayInfo) {
 		return policy
 	}
 	if relayInfo.ChannelMeta != nil && relayInfo.CacheTokenPolicy != nil {
@@ -105,12 +105,11 @@ func CacheTokenAdjustmentEnabled(relayInfo *relaycommon.RelayInfo) bool {
 	return !resolveCacheTokenPolicy(relayInfo).isIdentity()
 }
 
-func cacheTokenFactorDisabledForClaudeRequest(relayInfo *relaycommon.RelayInfo) bool {
+func cacheTokenFactorDisabledForRequest(relayInfo *relaycommon.RelayInfo) bool {
 	if relayInfo == nil {
 		return false
 	}
-	if relayInfo.RelayFormat == relaytypes.RelayFormatClaude ||
-		relayInfo.GetFinalRequestRelayFormat() == relaytypes.RelayFormatClaude {
+	if relayInfo.GetFinalRequestRelayFormat() == relaytypes.RelayFormatClaude {
 		return true
 	}
 	return isClaudeModelName(relayInfo.OriginModelName) || isClaudeModelName(relayInfo.GetUpstreamModelName())
@@ -121,21 +120,28 @@ func isClaudeModelName(modelName string) bool {
 }
 
 func cacheTokenFactorDisabledForUsage(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) bool {
-	disabledForRequest := cacheTokenFactorDisabledForClaudeRequest(relayInfo)
+	disabledForRequest := cacheTokenFactorDisabledForRequest(relayInfo)
 	if disabledForRequest || usage == nil {
 		return disabledForRequest
 	}
-	if isLegacyClaudeDerivedOpenAIUsage(relayInfo, usage) ||
-		strings.EqualFold(usage.UsageSemantic, dto.BillingUsageSemanticAnthropic) {
-		return true
-	}
-	return billingUsageUsesAnthropicSemantics(usage.BillingUsage)
+	return openAIUsageUsesAnthropicSemantics(relayInfo, usage)
 }
 
 func billingUsageUsesAnthropicSemantics(usage *dto.BillingUsage) bool {
 	return usage != nil && (usage.ClaudeUsage != nil ||
 		strings.EqualFold(usage.Semantic, dto.BillingUsageSemanticAnthropic) ||
 		strings.EqualFold(usage.Source, dto.BillingUsageSourceClaudeMessages))
+}
+
+func openAIUsageUsesAnthropicSemantics(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) bool {
+	return usage != nil && (isLegacyClaudeDerivedOpenAIUsage(relayInfo, usage) ||
+		strings.EqualFold(usage.UsageSemantic, dto.BillingUsageSemanticAnthropic) ||
+		billingUsageUsesAnthropicSemantics(usage.BillingUsage))
+}
+
+func billingUsageWrapsAnthropicSemantics(relayInfo *relaycommon.RelayInfo, usage *dto.BillingUsage) bool {
+	return billingUsageUsesAnthropicSemantics(usage) ||
+		usage != nil && openAIUsageUsesAnthropicSemantics(relayInfo, usage.OpenAIUsage)
 }
 
 func AdjustCacheTokensForOpenAIClient(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) (*dto.Usage, bool) {
@@ -163,7 +169,7 @@ func AdjustCacheTokensForOpenAIClient(relayInfo *relaycommon.RelayInfo, usage *d
 }
 
 func AdjustCacheTokensForGeminiClient(relayInfo *relaycommon.RelayInfo, usage *dto.GeminiUsageMetadata) (*dto.GeminiUsageMetadata, bool) {
-	if cacheTokenFactorDisabledForClaudeRequest(relayInfo) || usage != nil && billingUsageUsesAnthropicSemantics(usage.BillingUsage) {
+	if cacheTokenFactorDisabledForRequest(relayInfo) || usage != nil && billingUsageWrapsAnthropicSemantics(relayInfo, usage.BillingUsage) {
 		return usage, false
 	}
 	policy := resolveCacheTokenPolicy(relayInfo)
@@ -299,6 +305,37 @@ func AdjustCacheTokensForClientResponse(relayInfo *relaycommon.RelayInfo, value 
 			}
 		}
 		return response
+	case *dto.ClaudeResponse:
+		if response == nil {
+			return value
+		}
+		adjusted, changed := adjustClaudeResponseForClient(relayInfo, *response)
+		if !changed {
+			return value
+		}
+		return &adjusted
+	case dto.ClaudeResponse:
+		adjusted, _ := adjustClaudeResponseForClient(relayInfo, response)
+		return adjusted
+	case []*dto.ClaudeResponse:
+		var adjustedResponses []*dto.ClaudeResponse
+		for index, item := range response {
+			if item == nil {
+				continue
+			}
+			adjusted, changed := adjustClaudeResponseForClient(relayInfo, *item)
+			if !changed {
+				continue
+			}
+			if adjustedResponses == nil {
+				adjustedResponses = append([]*dto.ClaudeResponse(nil), response...)
+			}
+			adjustedResponses[index] = &adjusted
+		}
+		if adjustedResponses != nil {
+			return adjustedResponses
+		}
+		return value
 	case *dto.GeminiChatResponse:
 		if response == nil {
 			return value
@@ -353,9 +390,67 @@ func adjustResponsesStreamResponseForClient(relayInfo *relaycommon.RelayInfo, re
 	return response
 }
 
+func adjustClaudeResponseForClient(relayInfo *relaycommon.RelayInfo, response dto.ClaudeResponse) (dto.ClaudeResponse, bool) {
+	changed := false
+	if usage, usageChanged := prepareClaudeUsageForClient(relayInfo, response.Usage); usageChanged {
+		response.Usage = usage
+		changed = true
+	}
+	if response.Message != nil {
+		if usage, usageChanged := prepareClaudeUsageForClient(relayInfo, response.Message.Usage); usageChanged {
+			message := *response.Message
+			message.Usage = usage
+			response.Message = &message
+			changed = true
+		}
+	}
+	return response, changed
+}
+
+func prepareClaudeUsageForClient(relayInfo *relaycommon.RelayInfo, usage *dto.ClaudeUsage) (*dto.ClaudeUsage, bool) {
+	adjusted, changed := adjustCacheTokensForClaudeClient(relayInfo, usage)
+	if adjusted == nil || adjusted.BillingUsage == nil {
+		return adjusted, changed
+	}
+	if !changed {
+		clone := *adjusted
+		adjusted = &clone
+	}
+	adjusted.BillingUsage = nil
+	return adjusted, true
+}
+
+func adjustCacheTokensForClaudeClient(relayInfo *relaycommon.RelayInfo, usage *dto.ClaudeUsage) (*dto.ClaudeUsage, bool) {
+	if usage == nil || usage.CacheReadInputTokens <= 0 || cacheTokenFactorDisabledForRequest(relayInfo) ||
+		billingUsageWrapsAnthropicSemantics(relayInfo, usage.BillingUsage) {
+		return usage, false
+	}
+
+	policy := resolveCacheTokenPolicy(relayInfo)
+	if policy.isIdentity() {
+		return usage, false
+	}
+	adjustedBillingUsage, billingChanged := adjustBillingUsage(relayInfo, policy, usage.BillingUsage)
+	if !billingChanged {
+		return usage, false
+	}
+
+	adjustedCacheRead := scaleCacheTokenCount(usage.CacheReadInputTokens, policy)
+	cacheReadReduction := usage.CacheReadInputTokens - adjustedCacheRead
+	if cacheReadReduction <= 0 || usage.InputTokens < 0 || usage.InputTokens > math.MaxInt-cacheReadReduction {
+		return usage, false
+	}
+
+	adjusted := *usage
+	adjusted.InputTokens += cacheReadReduction
+	adjusted.CacheReadInputTokens = adjustedCacheRead
+	adjusted.BillingUsage = adjustedBillingUsage
+	return &adjusted, true
+}
+
 func adjustBillingUsage(relayInfo *relaycommon.RelayInfo, policy cacheTokenPolicy, usage *dto.BillingUsage) (*dto.BillingUsage, bool) {
 	if usage == nil || usage.CacheTokenFactorApplied || policy.isIdentity() ||
-		cacheTokenFactorDisabledForClaudeRequest(relayInfo) || billingUsageUsesAnthropicSemantics(usage) {
+		cacheTokenFactorDisabledForRequest(relayInfo) || billingUsageWrapsAnthropicSemantics(relayInfo, usage) {
 		return usage, false
 	}
 

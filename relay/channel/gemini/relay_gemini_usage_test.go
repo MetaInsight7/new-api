@@ -59,7 +59,7 @@ func TestStreamResponseGeminiChat2OpenAIAttachesUsageMetadata(t *testing.T) {
 	require.Nil(t, withoutUsage.Usage)
 }
 
-func TestGeminiChatStreamHandlerClaudeFirstFrameUsesUpstreamUsage(t *testing.T) {
+func TestGeminiChatStreamHandlerClaudeFirstFrameUsesAdjustedUpstreamUsage(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)
@@ -71,11 +71,14 @@ func TestGeminiChatStreamHandlerClaudeFirstFrameUsesUpstreamUsage(t *testing.T) 
 		constant.StreamingTimeout = oldStreamingTimeout
 	})
 
+	factor := 0.5
 	info := &relaycommon.RelayInfo{
-		RelayFormat:     types.RelayFormatClaude,
-		OriginModelName: "gemini-2.5-flash",
+		RelayFormat:            types.RelayFormatClaude,
+		RequestConversionChain: []types.RelayFormat{types.RelayFormatClaude, types.RelayFormatGemini},
+		OriginModelName:        "gemini-2.5-flash",
 		ChannelMeta: &relaycommon.ChannelMeta{
 			UpstreamModelName: "gemini-2.5-flash",
+			ChannelSetting:    dto.ChannelSettings{CacheTokenFactor: &factor},
 		},
 		ClaudeConvertInfo: &relaycommon.ClaudeConvertInfo{
 			LastMessagesType: relaycommon.LastMessageTypeNone,
@@ -91,8 +94,9 @@ func TestGeminiChatStreamHandlerClaudeFirstFrameUsesUpstreamUsage(t *testing.T) 
 			},
 		}},
 		UsageMetadata: dto.GeminiUsageMetadata{
-			PromptTokenCount: 3868,
-			TotalTokenCount:  3868,
+			PromptTokenCount:        3868,
+			TotalTokenCount:         3868,
+			CachedContentTokenCount: 600,
 		},
 	})
 	require.NoError(t, err)
@@ -104,6 +108,7 @@ func TestGeminiChatStreamHandlerClaudeFirstFrameUsesUpstreamUsage(t *testing.T) 
 	require.Nil(t, newAPIError)
 	require.NotNil(t, usage)
 	require.Equal(t, 3868, usage.PromptTokens)
+	require.Equal(t, 600, usage.PromptTokensDetails.CachedTokens)
 
 	var startUsage, deltaUsage *dto.ClaudeUsage
 	for line := range strings.SplitSeq(recorder.Body.String(), "\n") {
@@ -126,21 +131,21 @@ func TestGeminiChatStreamHandlerClaudeFirstFrameUsesUpstreamUsage(t *testing.T) 
 	}
 
 	require.NotNil(t, startUsage)
-	require.Equal(t, 3868, startUsage.InputTokens)
-	require.NotNil(t, startUsage.BillingUsage)
-	require.Equal(t, dto.BillingUsageSourceGeminiChat, startUsage.BillingUsage.Source)
-	require.Equal(t, dto.BillingUsageSemanticGemini, startUsage.BillingUsage.Semantic)
-	require.NotNil(t, startUsage.BillingUsage.GeminiUsageMetadata)
-	require.Equal(t, 3868, startUsage.BillingUsage.GeminiUsageMetadata.PromptTokenCount)
-	require.False(t, startUsage.BillingUsage.Estimated)
+	require.Equal(t, 3568, startUsage.InputTokens)
+	require.Equal(t, 300, startUsage.CacheReadInputTokens)
+	require.Nil(t, startUsage.BillingUsage)
 
 	require.NotNil(t, deltaUsage)
-	require.Equal(t, 3868, deltaUsage.InputTokens)
-	require.NotNil(t, deltaUsage.BillingUsage)
-	require.Equal(t, dto.BillingUsageSourceGeminiChat, deltaUsage.BillingUsage.Source)
-	require.Equal(t, dto.BillingUsageSemanticGemini, deltaUsage.BillingUsage.Semantic)
-	require.NotNil(t, deltaUsage.BillingUsage.GeminiUsageMetadata)
-	require.Equal(t, 3868, deltaUsage.BillingUsage.GeminiUsageMetadata.PromptTokenCount)
+	require.Equal(t, 3568, deltaUsage.InputTokens)
+	require.Equal(t, 300, deltaUsage.CacheReadInputTokens)
+	require.Nil(t, deltaUsage.BillingUsage)
+	require.NotContains(t, recorder.Body.String(), `"billing_usage"`)
+	require.NotNil(t, usage.BillingUsage)
+	require.Equal(t, dto.BillingUsageSourceGeminiChat, usage.BillingUsage.Source)
+	require.Equal(t, dto.BillingUsageSemanticGemini, usage.BillingUsage.Semantic)
+	require.NotNil(t, usage.BillingUsage.GeminiUsageMetadata)
+	require.Equal(t, 3868, usage.BillingUsage.GeminiUsageMetadata.PromptTokenCount)
+	require.Equal(t, 600, usage.BillingUsage.GeminiUsageMetadata.CachedContentTokenCount)
 }
 
 func TestGeminiChatHandlerCompletionTokensExcludeToolUsePromptTokens(t *testing.T) {

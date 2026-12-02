@@ -7677,6 +7677,7 @@
     "User {{id}}": "Пользователь {{id}}",
     "User Agent": "Пользовательский агент",
     "Cache Hit Rate": "Cache Hit Rate",
+    "Actual Cache Hit Rate": "Фактический процент попаданий в кеш",
     "User Agreement": "Пользовательское соглашение",
     "User Analytics": "Аналитика пользователей",
     "User Consumption Ranking": "Рейтинг потребления",

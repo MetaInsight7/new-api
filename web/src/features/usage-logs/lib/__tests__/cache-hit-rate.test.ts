@@ -45,4 +45,24 @@ describe('getCacheHitRate', () => {
       )
     ).toBeNull()
   })
+
+  test('uses an administrator-only reported cache token override', () => {
+    expect(
+      getCacheHitRate(
+        { prompt_tokens: 1000 },
+        { cache_tokens: 300, cache_creation_tokens: 0, claude: false },
+        600
+      )
+    ).toBe(60)
+  })
+
+  test('keeps the adjusted Claude total as the override denominator', () => {
+    expect(
+      getCacheHitRate(
+        { prompt_tokens: 1000 },
+        { cache_tokens: 300, cache_creation_tokens: 200, claude: true },
+        600
+      )
+    ).toBe(40)
+  })
 })

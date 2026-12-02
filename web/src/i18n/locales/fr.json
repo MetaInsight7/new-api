@@ -7677,6 +7677,7 @@
     "User {{id}}": "Utilisateur {{id}}",
     "User Agent": "Agent utilisateur",
     "Cache Hit Rate": "Cache Hit Rate",
+    "Actual Cache Hit Rate": "Taux réel de succès du cache",
     "User Agreement": "Accord utilisateur",
     "User Analytics": "Statistiques utilisateur",
     "User Consumption Ranking": "Classement de consommation",
