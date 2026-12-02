@@ -5608,7 +5608,7 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "JWT or PAT",
-        "description": "面板短期 JWT 或 User.AccessToken PAT；不再要求 New-Api-User"
+        "description": "面板短期 JWT 或 scoped PAT；不再要求 New-Api-User"
       },
       "NewApiUser1": {
         "type": "apiKey",

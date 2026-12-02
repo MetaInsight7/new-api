@@ -513,13 +513,12 @@ func TestAdminUserVerificationPolicy(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []service.VerificationMethodOption{{Method: service.VerificationMethodTwoFA, Available: true}}, requirements.Methods)
 	})
-	t.Run("a legacy token cannot present a proof", func(t *testing.T) {
-		operator, identity, target := setupAdminUserTest(t)
-		require.NoError(t, model.DB.Model(operator).Update("access_token", "legacy-admin-token").Error)
+	t.Run("an opaque credential cannot present a proof", func(t *testing.T) {
+		_, identity, target := setupAdminUserTest(t)
 		proof := issueSecurityEnrollmentProof(t, identity, service.VerificationOperation{Scope: service.VerificationScopeAdminUserDelete, Context: []byte(fmt.Sprintf(`{"user_id":%d}`, target.Id))}, service.VerificationMethodPassword)
-		response := accessTokenRequest(newAccessTokenTestRouter(), http.MethodDelete, fmt.Sprintf("/api/user/%d", target.Id), "legacy-admin-token", proof, "")
-		assert.Equal(t, http.StatusForbidden, response.Code)
-		assert.Equal(t, "SECURITY_PROOF_INVALID", decodeSecurityEnrollmentResponse(t, response).Code)
+		response := accessTokenRequest(newAccessTokenTestRouter(), http.MethodDelete, fmt.Sprintf("/api/user/%d", target.Id), "opaque-admin-token", proof, "")
+		assert.Equal(t, http.StatusUnauthorized, response.Code)
+		assert.Equal(t, "AUTH_UNAUTHORIZED", decodeSecurityEnrollmentResponse(t, response).Code)
 		_, err := model.GetUserById(target.Id, false)
 		assert.NoError(t, err)
 	})

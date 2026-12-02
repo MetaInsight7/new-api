@@ -44,7 +44,7 @@ func createUserBindTestUser(t *testing.T) User {
 	return user
 }
 
-func TestUserUpdateDoesNotOverwriteConcurrentAccountingOrTokenChanges(t *testing.T) {
+func TestUserUpdateDoesNotOverwriteConcurrentAccountingChanges(t *testing.T) {
 	setupUserUpdateTestState(t)
 
 	user := User{
@@ -60,7 +60,6 @@ func TestUserUpdateDoesNotOverwriteConcurrentAccountingOrTokenChanges(t *testing
 		AffQuota:        800,
 		AffHistoryQuota: 1200,
 	}
-	user.SetAccessToken("old-token")
 	require.NoError(t, DB.Create(&user).Error)
 
 	staleUser, err := GetUserById(user.Id, true)
@@ -73,7 +72,6 @@ func TestUserUpdateDoesNotOverwriteConcurrentAccountingOrTokenChanges(t *testing
 		"aff_count":     gorm.Expr("aff_count + ?", 1),
 		"aff_quota":     gorm.Expr("aff_quota - ?", 500),
 		"aff_history":   gorm.Expr("aff_history + ?", 500),
-		"access_token":  "rotated-token",
 	}).Error)
 
 	staleUser.DisplayName = "after"
@@ -88,7 +86,6 @@ func TestUserUpdateDoesNotOverwriteConcurrentAccountingOrTokenChanges(t *testing
 	assert.Equal(t, 3, got.AffCount)
 	assert.Equal(t, 300, got.AffQuota)
 	assert.Equal(t, 1700, got.AffHistoryQuota)
-	assert.Equal(t, "rotated-token", got.GetAccessToken())
 }
 
 func TestUsageAccountingSupportsSignedDirectAndBatchDeltas(t *testing.T) {
@@ -144,65 +141,6 @@ func TestUsageAccountingSupportsSignedDirectAndBatchDeltas(t *testing.T) {
 	assert.Equal(t, 3, got.RequestCount)
 	require.NoError(t, DB.Select("used_quota").First(&gotChannel, channel.Id).Error)
 	assert.Equal(t, int64(1150), gotChannel.UsedQuota)
-}
-
-func TestRevokeUserAccessTokenOnlyClearsLegacyToken(t *testing.T) {
-	setupUserUpdateTestState(t)
-
-	createdAt := int64(100)
-	user := User{
-		Id:                   2,
-		Username:             "token-revoke-user",
-		Password:             "password",
-		DisplayName:          "before",
-		Status:               common.UserStatusEnabled,
-		Quota:                1000,
-		AffQuota:             800,
-		AffHistoryQuota:      1200,
-		AccessTokenCreatedAt: &createdAt,
-	}
-	user.SetAccessToken("legacy-token")
-	require.NoError(t, DB.Create(&user).Error)
-
-	require.NoError(t, DB.Model(&User{}).Where("id = ?", user.Id).Updates(map[string]any{
-		"quota":        gorm.Expr("quota + ?", 500),
-		"aff_quota":    gorm.Expr("aff_quota - ?", 500),
-		"display_name": "concurrent-update",
-	}).Error)
-
-	tokenRef, err := RevokeUserAccessToken(user.Id)
-	require.NoError(t, err)
-	assert.Equal(t, AccessTokenFingerprint("legacy-token"), tokenRef)
-
-	var got User
-	require.NoError(t, DB.First(&got, user.Id).Error)
-	assert.Empty(t, got.GetAccessToken())
-	assert.Nil(t, got.AccessTokenCreatedAt)
-	assert.Equal(t, "concurrent-update", got.DisplayName)
-	assert.Equal(t, 1500, got.Quota)
-	assert.Equal(t, 300, got.AffQuota)
-	assert.Equal(t, 1200, got.AffHistoryQuota)
-}
-
-func TestRevokeUserAccessTokenRejectsSoftDeletedUser(t *testing.T) {
-	setupUserUpdateTestState(t)
-
-	user := User{
-		Id:       3,
-		Username: "deleted-token-revoke-user",
-		Password: "password",
-		Status:   common.UserStatusEnabled,
-	}
-	user.SetAccessToken("old-token")
-	require.NoError(t, DB.Create(&user).Error)
-	require.NoError(t, DB.Delete(&user).Error)
-
-	_, err := RevokeUserAccessToken(user.Id)
-	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
-
-	var got User
-	require.NoError(t, DB.Unscoped().First(&got, user.Id).Error)
-	assert.Equal(t, "old-token", got.GetAccessToken())
 }
 
 func TestUpdateUserSettingOnlyUpdatesSetting(t *testing.T) {
@@ -428,70 +366,6 @@ func createTestUserAccessToken(t *testing.T, userID int, raw string, expiresAt i
 	require.NoError(t, token.SetScopes([]string{"profile:read"}))
 	require.NoError(t, CreateUserAccessToken(userID, &token, 20))
 	return token
-}
-
-func TestLegacyAccessTokenRetireAtIsWrittenOnceAndReadOnly(t *testing.T) {
-	require.NoError(t, DB.AutoMigrate(&Option{}))
-	previous := legacyAccessTokenRetireAt.Load()
-	originalMap := common.OptionMap
-	common.OptionMap = map[string]string{}
-	require.NoError(t, DB.Where(&Option{Key: legacyAccessTokenRetireAtKey}).Delete(&Option{}).Error)
-	t.Cleanup(func() {
-		legacyAccessTokenRetireAt.Store(previous)
-		common.OptionMap = originalMap
-		DB.Where(&Option{Key: legacyAccessTokenRetireAtKey}).Delete(&Option{})
-	})
-
-	const firstStart = int64(1_800_000_000)
-	want := firstStart + 30*24*60*60
-	require.NoError(t, EnsureLegacyAccessTokenRetireAt(firstStart))
-	assert.Equal(t, want, LegacyAccessTokenRetireAt())
-
-	require.NoError(t, EnsureLegacyAccessTokenRetireAt(firstStart+24*60*60))
-	assert.Equal(t, want, LegacyAccessTokenRetireAt())
-	var stored Option
-	require.NoError(t, DB.Where(&Option{Key: legacyAccessTokenRetireAtKey}).First(&stored).Error)
-	assert.Equal(t, strconv.FormatInt(want, 10), stored.Value)
-
-	require.ErrorIs(t, UpdateOption(legacyAccessTokenRetireAtKey, "1"), errLegacyRetireAtReadOnly)
-	require.ErrorIs(t, UpdateOptionsBulk(map[string]string{legacyAccessTokenRetireAtKey: "1"}), errLegacyRetireAtReadOnly)
-	require.NoError(t, DB.Where(&Option{Key: legacyAccessTokenRetireAtKey}).First(&stored).Error)
-	assert.Equal(t, strconv.FormatInt(want, 10), stored.Value)
-
-	require.NoError(t, updateOptionMap(legacyAccessTokenRetireAtKey, stored.Value))
-	assert.NotContains(t, common.OptionMap, legacyAccessTokenRetireAtKey)
-}
-
-func TestValidateAccessTokenStopsAtLegacyDeadline(t *testing.T) {
-	setupUserUpdateTestState(t)
-	previous := legacyAccessTokenRetireAt.Load()
-	t.Cleanup(func() { legacyAccessTokenRetireAt.Store(previous) })
-
-	user := createAccessTokenTestUser(t, "legacy-deadline-user")
-	require.NoError(t, DB.Model(&User{}).Where("id = ?", user.Id).Update("access_token", "legacy-deadline-token").Error)
-
-	legacyAccessTokenRetireAt.Store(time.Now().Add(time.Hour).Unix())
-	found, err := ValidateAccessToken("legacy-deadline-token")
-	require.NoError(t, err)
-	require.NotNil(t, found)
-	assert.Equal(t, user.Id, found.Id)
-
-	var userQueries int
-	const callbackName = "test:count_legacy_token_queries"
-	require.NoError(t, DB.Callback().Query().Before("gorm:query").Register(callbackName, func(tx *gorm.DB) {
-		if tx.Statement.Table == "users" {
-			userQueries++
-		}
-	}))
-	t.Cleanup(func() { _ = DB.Callback().Query().Remove(callbackName) })
-
-	for _, retireAt := range []int64{time.Now().Add(-time.Second).Unix(), 0} {
-		legacyAccessTokenRetireAt.Store(retireAt)
-		found, err = ValidateAccessToken("legacy-deadline-token")
-		require.ErrorIs(t, err, ErrLegacyAccessTokenRetired)
-		assert.Nil(t, found)
-	}
-	assert.Zero(t, userQueries)
 }
 
 func TestUserAccessTokenLimitAndOwnership(t *testing.T) {

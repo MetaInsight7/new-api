@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -52,15 +51,13 @@ func performHeaderNavRequest(t *testing.T, handler gin.HandlerFunc, authenticate
 		previousDB, previousRedis := model.DB, common.RedisEnabled
 		db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 		require.NoError(t, err)
-		require.NoError(t, db.AutoMigrate(&model.User{}, &model.Option{}))
+		require.NoError(t, db.AutoMigrate(&model.User{}, &model.UserSession{}))
 		model.DB = db
 		common.RedisEnabled = false
-		require.NoError(t, model.EnsureLegacyAccessTokenRetireAt(time.Now().Unix()))
 		t.Cleanup(func() {
 			model.DB = previousDB
 			common.RedisEnabled = previousRedis
 		})
-		accessToken = "header-nav-pat"
 		user := model.User{
 			Username:    "tester",
 			Password:    "unused-password-hash",
@@ -69,8 +66,10 @@ func performHeaderNavRequest(t *testing.T, handler gin.HandlerFunc, authenticate
 			Group:       "default",
 			AuthVersion: 1,
 		}
-		user.SetAccessToken(accessToken)
 		require.NoError(t, db.Create(&user).Error)
+		bundle, err := service.CreateLoginSession(user.Id, "password", "127.0.0.1", "header-nav-test")
+		require.NoError(t, err)
+		accessToken = bundle.AccessToken
 	}
 
 	recorder := httptest.NewRecorder()

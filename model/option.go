@@ -345,6 +345,9 @@ func SyncOptions(frequency int) {
 }
 
 func validateOptionValue(key string, value string) error {
+	if key == legacyAccessTokenRetireAtOptionKey {
+		return fmt.Errorf("%s has been retired", key)
+	}
 	if err := operation_setting.ValidateMonitorOption(key, value); err != nil {
 		return err
 	}
@@ -355,9 +358,6 @@ func validateOptionValue(key string, value string) error {
 	}
 	if err := operation_setting.ValidateStreamingOption(key, value); err != nil {
 		return err
-	}
-	if key == legacyAccessTokenRetireAtKey {
-		return errLegacyRetireAtReadOnly
 	}
 	if err := operation_setting.ValidateChannelConcurrencyOption(key, value); err != nil {
 		return err
@@ -567,7 +567,7 @@ func updateOptionMap(key string, value string) (err error) {
 			return err
 		}
 	}
-	if key == retiredThemeOptionKey || key == legacyAccessTokenRetireAtKey {
+	if key == retiredThemeOptionKey || key == legacyAccessTokenRetireAtOptionKey {
 		common.OptionMapRWMutex.Lock()
 		delete(common.OptionMap, key)
 		common.OptionMapRWMutex.Unlock()

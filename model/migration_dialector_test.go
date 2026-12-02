@@ -57,6 +57,38 @@ type migrationDecimalV3 struct {
 	Price float64 `gorm:"type:decimal(12,6);not null;default:1.25"`
 }
 
+func TestLegacyAccessTokenRetireAtOptionStaysRetired(t *testing.T) {
+	assert.Error(t, validateOptionValue(legacyAccessTokenRetireAtOptionKey, "1800000000"))
+
+	common.OptionMapRWMutex.Lock()
+	mapWasNil := common.OptionMap == nil
+	if mapWasNil {
+		common.OptionMap = make(map[string]string)
+	}
+	previousValue, existed := common.OptionMap[legacyAccessTokenRetireAtOptionKey]
+	common.OptionMap[legacyAccessTokenRetireAtOptionKey] = "1800000000"
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		common.OptionMapRWMutex.Lock()
+		defer common.OptionMapRWMutex.Unlock()
+		if mapWasNil {
+			common.OptionMap = nil
+			return
+		}
+		if existed {
+			common.OptionMap[legacyAccessTokenRetireAtOptionKey] = previousValue
+			return
+		}
+		delete(common.OptionMap, legacyAccessTokenRetireAtOptionKey)
+	})
+
+	require.NoError(t, updateOptionMap(legacyAccessTokenRetireAtOptionKey, "1800000000"))
+	common.OptionMapRWMutex.RLock()
+	_, published := common.OptionMap[legacyAccessTokenRetireAtOptionKey]
+	common.OptionMapRWMutex.RUnlock()
+	assert.False(t, published)
+}
+
 func TestMigrationSchemaStability(t *testing.T) {
 	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
 		t.Run(dialect, func(t *testing.T) {
@@ -96,24 +128,33 @@ func TestMigrationSchemaStability(t *testing.T) {
 				}
 				require.NoError(t, db.Raw(versionQuery).Scan(&version).Error)
 				t.Logf("database version: %s", version)
-				for _, mode := range []string{"fresh", "upgrade_v1.0.0-rc.47", "upgrade_concurrency_without_version"} {
+				for _, mode := range []string{"fresh", "upgrade_v1.0.0-rc.51", "upgrade_concurrency_without_version"} {
 					t.Run(mode, func(t *testing.T) {
 						const table = "migration_user_concurrency"
 						t.Cleanup(func() { _ = db.Migrator().DropTable(table) })
 						tableDB := db.Table(table).Session(&gorm.Session{})
+						require.NoError(t, db.AutoMigrate(&Option{}))
+						require.NoError(t, db.Where(map[string]any{"key": legacyAccessTokenRetireAtOptionKey}).Delete(&Option{}).Error)
+						require.NoError(t, db.Create(&Option{Key: legacyAccessTokenRetireAtOptionKey, Value: "1800000000"}).Error)
 						if mode != "fresh" {
 							if mode == "upgrade_concurrency_without_version" {
 								require.NoError(t, tableDB.AutoMigrate(&migrationUserWithConcurrency{}))
 							} else {
 								require.NoError(t, tableDB.AutoMigrate(&migrationUserBeforeConcurrency{}))
 							}
-							require.NoError(t, tableDB.Create(&migrationUserBeforeConcurrency{Id: 1, Username: "preserved", Password: "stored-hash", AffCode: "migration-aff", AuthVersion: 1, Setting: "{}"}).Error)
+							legacyToken := "retired-token"
+							legacyCreatedAt := int64(1_700_000_000)
+							require.NoError(t, tableDB.Create(&migrationUserBeforeConcurrency{
+								Id: 1, Username: "preserved", Password: "stored-hash", AffCode: "migration-aff", AuthVersion: 1, Setting: "{}",
+								AccessToken: &legacyToken, AccessTokenCreatedAt: &legacyCreatedAt,
+							}).Error)
 							if mode == "upgrade_concurrency_without_version" {
 								require.NoError(t, tableDB.Where("id = ?", 1).Update("max_concurrency", 3).Error)
 							}
 						}
 						for pass := range 2 {
 							recorder.reset()
+							require.NoError(t, migrateLegacyUserAccessTokenStorage(tableDB))
 							require.NoError(t, prepareSensitiveWordAutoBanOwnershipMigration(tableDB))
 							require.NoError(t, tableDB.AutoMigrate(&User{}))
 							if pass == 1 {
@@ -135,6 +176,11 @@ func TestMigrationSchemaStability(t *testing.T) {
 						assert.Equal(t, "stored-hash", user.Password)
 						assert.Equal(t, "{}", user.Setting)
 						assert.False(t, user.SensitiveWordAutoBanned)
+						assert.False(t, tableDB.Migrator().HasColumn(table, "access_token"))
+						assert.False(t, tableDB.Migrator().HasColumn(table, "access_token_created_at"))
+						var retiredOptionCount int64
+						require.NoError(t, db.Model(&Option{}).Where(map[string]any{"key": legacyAccessTokenRetireAtOptionKey}).Count(&retiredOptionCount).Error)
+						assert.Zero(t, retiredOptionCount)
 						for i, limit := range []int{5, 0} {
 							update := user
 							update.MaxConcurrency = limit
@@ -287,7 +333,8 @@ func TestMigrationSchemaStability(t *testing.T) {
 	}
 }
 
-// User schema from v1.0.0-rc.47, the release preceding the concurrency field.
+// User schema from v1.0.0-rc.51, the latest release and the release preceding
+// the concurrency field.
 type migrationUserWithConcurrency struct {
 	Previous       migrationUserBeforeConcurrency `gorm:"embedded"`
 	MaxConcurrency int                            `gorm:"type:int;not null;default:0"`
